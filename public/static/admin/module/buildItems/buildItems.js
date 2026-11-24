@@ -106,7 +106,12 @@ layui.define(['tagsInput','fileLibrary','cascader'], function(e){
                     data.elem.checked ? obj.show() : obj.hide();
                 }else if(t=='radio' && m){
                     $("[id^='item-"+ m +"_']").hide();
-                    $("[id^='item-"+ m + '_' + data.value +"']").show();
+                    //$("[id^='item-"+ m + '_' + data.value +"']").show(); //旧的仅可单项关联
+                    $("[id^='item-"+m+"_']").filter(function(){
+                        let match = this.id.match(/^item-([^-]+)/), res = match ? match[1] : '';
+                        let idArr = res.replace(m +'_', '').split('_');
+                        idArr.includes(data.value) && $(this).show();
+                    });
                 }
                 typeof c.success === 'function' && c.success(data, o);
             });
@@ -170,7 +175,12 @@ layui.define(['tagsInput','fileLibrary','cascader'], function(e){
             //显示选中的关联项
             $.each(c.relation,function(i,v){
                 let ra = $h.find('input[name="'+v.name+'"]:checked').val();
-                $("[id^='item-"+v.obj+"_"+ra+"']").show();
+                //$("[id^='item-"+v.obj+"_"+ra+"']").show(); //旧的仅可单项关联
+                $("[id^='item-"+v.obj+"_']").filter(function(){
+                    let match = this.id.match(/^item-([^-]+)/), res = match ? match[1] : '';
+                    let idArr = res.replace(v.obj +'_', '').split('_');
+                    idArr.includes(ra) && $(this).show();
+                });
             });
             b.init();
              //回调并监听输入框变化

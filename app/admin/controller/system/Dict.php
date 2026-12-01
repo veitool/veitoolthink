@@ -67,7 +67,7 @@ class Dict extends AdminBase
 
     /**
      * 字典编辑
-     * @param  string   $do   快编操作
+     * @param  string  $do  快编操作
      * @return html/json
      */
     public function edit(string $do = '')
@@ -265,7 +265,7 @@ class Dict extends AdminBase
 
     /**
      * 字典项编辑
-     * @param  string   $do   快编参数
+     * @param  string  $do  快编参数
      * @return html/json
      */
     public function iedit(string $do = '')

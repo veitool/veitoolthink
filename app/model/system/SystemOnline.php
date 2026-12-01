@@ -24,42 +24,38 @@ class SystemOnline extends Base
 
     /**
      * 列表（分页）
-     * @param  array          $where    条件
-     * @param  array|string   $order    排序
-     * @param  string         $fields   字段
-     * @param  int            $limit    条数
-     * @return array
+     * @param   array         $where   查询条件
+     * @param   string        $fields  排除字段
+     * @param   array|string  $order   查询排序
+     * @param   int           $limit   查询条数
+     * @return  array
      */
-    public function listQuery(array $where = [], array|string $order = ['last_time'=>'desc'], string $fields = '*', int $limit = 0)
+    public function listQuery(array $where = [], string $fields = '*', array|string $order = ['last_time'=>'asc'], int $limit = 0)
     {
-        $d = request()->get('','','strip_sql');
+        $d = request()->get('', '', 'strip_sql');
         $kw = $d['kw'] ?? '';
         $fds = ['username','url','ip'];
         $field  = isset($d['fields']) && isset($fds[$d['fields']]) ? $d['fields'] : -1;
-        $sotime = $d['sotime'] ?? '';
-        $type   = $d['type'] ?? '';
-        $limit  = $limit>0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
-        if($kw!=''){
-            if($field>-1){
-                $where[] = $field==1 ? [$fds[$field],'LIKE', '%'.$kw.'%'] : [$fds[$field],'=',$kw];
+        if($kw != ''){
+            if($field > -1){
+                $where[] = $field == 1 ? [$fds[$field],'LIKE', '%'.$kw.'%'] : [$fds[$field],'=',$kw];
             }else{
                 $where[] = [implode('|',$fds),'LIKE', '%'.$kw.'%'];
             }
         }
-        if(strpos($sotime,' - ')!==false){
-            $t = explode(' - ',$sotime);
+        if(isset($d['sotime']) && strpos($d['sotime'],' - ') !== false){
+            $t = explode(' - ',$d['sotime']);
             $where[] = ['last_time','>=',strtotime($t[0]." 00:00:00")];
             $where[] = ['last_time','<=',strtotime($t[1]." 23:59:59")];
         }
-        if(is_numeric($type)) $where[] = ['type','=',$type];
+        if(isset($d['type']) && is_numeric($d['type'])) $where[] = ['type','=',$d['type']];
         //统计以及清除处理
-        $msg = '';
-        $page = $d['page'] ?? 1;
-        if($page==1){
+        if(!isset($d['page']) || $d['page'] == 1){
             //5分钟未活动的删除
             \think\facade\Db::name('system_online')->where('last_time', '<', time() - 300)->delete();
-            //$this->where('last_time', '<', time() - 3000)->delete();
+            //$this->where('last_time', '<', time() - 300)->delete();
         }
+        $limit = $limit > 0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
         $rs = $this->where($where)->order($order)->field($fields)->paginate($limit)->toArray();
         $rs['msg'] = $rs['total'];
         return $rs;

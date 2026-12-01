@@ -14,7 +14,7 @@
 <script>
 layui.use(['buildItems'], function(){
     var app_root = layui.cache.maps + 'addon/';
-    var addon = '<?=$addon?>',groups = <?=$groups?>, group = '';
+    var addon = '<?=$addon?>', group = '', groups = JSON.parse('<?=$groups?>');
     /*如果有分组*/
     if(groups.constructor === Object){
         var tab = $("#setting_addon_ul");

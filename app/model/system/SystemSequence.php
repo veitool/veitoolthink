@@ -29,15 +29,15 @@ class SystemSequence extends Base
 
     /**
      * 单据前缀列表（分页）
-     * @param  array   $where    查询条件
-     * @param  string  $fields   查询字段
-     * @param  array   $order    默认排序
-     * @param  int     $limit    每页条数
-     * @return object
+     * @param   array   $where   查询条件
+     * @param   string  $fields  查询字段
+     * @param   array   $order   默认排序
+     * @param   int     $limit  每页条数
+     * @return  object
      */
     public function listQuery(array $where = [], string $fields = '*', array|string $order = [], int $limit = 0)
     {
-        $d = request()->get('','','strip_sql');
+        $d = request()->get('', '', 'strip_sql');
         $limit = $limit > 0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
         return $this->where($where)->field($fields)->order($order)->paginate($limit);
     }

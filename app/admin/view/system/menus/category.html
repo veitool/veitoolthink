@@ -14,7 +14,7 @@ layui.use(['iconPicker','buildItems'], function(){
     /*类列表*/
     table.render({
         elem: '#menucategory',
-        data: <?=$list?>,
+        data: JSON.parse('<?=$list?>'),
         cols: [[
             {type:"checkbox",fixed:"left"},
             {field:"catid",align:'center',width:60,title:"ID"},

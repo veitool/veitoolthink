@@ -22,56 +22,61 @@ class Manager extends AdminBase
 {
     /**
      * 用户列表
-     * @param  string  $do      操作参数
-     * @param  string  $action  操作参数 有权限限制
+     * @param  string  $do      数据参数
+     * @param  string  $action  多页参数 有权限限制
      * @return mixed
      */
     public function index(string $do = '', string $action = '')
     {
-        if($action=='info'){ //个人中心
-            if(!Area::cache()) $this->exitMsg('请到地区管理设置或导入地区数据',400);
-            $User = $this->manUser;
-            $User['areaname'] = Area::getAreaStr($User['areaid'], ' - ');
-            $this->assign("User",$User);
-            return $this->fetch('info');
-        }elseif($action=='role'){ //角色切换
-            $roleid = $this->request->get('roleid/d');
-            if($roleid!=$this->manUser['roleid'] && in_array($roleid, explode(',',$this->manUser['roleids']))){
-                M::update(['userid'=>$this->manUser['userid'],'roleid'=>$roleid]);
+        if($do || $action){
+            switch ($action) {
+                case 'info': //个人中心
+                    if(!Area::cache()) $this->exitMsg('请到地区管理设置或导入地区数据',400);
+                    $User = $this->manUser;
+                    $User['areaname'] = Area::getAreaStr($User['areaid'], ' - ');
+                    $this->assign("User",$User);
+                    return $this->fetch('info');
+
+                case 'role': //角色切换
+                    $roleid = $this->request->get('roleid/d');
+                    if($roleid!=$this->manUser['roleid'] && in_array($roleid, explode(',',$this->manUser['roleids']))){
+                        M::update(['userid'=>$this->manUser['userid'],'roleid'=>$roleid]);
+                    }
+                    return $this->redirect($this->appMap);
             }
-            return $this->redirect($this->appMap);
-        }
-        $organ = Organ::order(['listorder'=>'asc'])->column('*');
-        if($do){
-            if($do=='json'){ //异步管理员列表数据
-                $where = [[],[['username', '=', $this->manUser['username']]]];
-                return $this->returnMsg((new M())->listQuery($where[$this->getRoleExt()] ?? [],'password,passsalt,token'));
-            }elseif($do=='organ'){ //组织机构JSON数据
-                return $organ;
-            }elseif($do=='info'){ //用户信息
-                $username = $this->request->get('username','','strip_sql');
-                $rs = M::one(['username'=>$username]);
-                if($rs){
-                    $rs->password = $rs->passsalt = $rs->token = '';
-                    $rs->areaname = Area::getAreaStr($rs->areaid, ' - ');
-                    $rs->role_name = Roles::cache($rs->roleid)['role_name'] ?? '无效角色';
-                    return $this->returnMsg($rs,1);
-                }else{
-                    return $this->returnMsg('用户不存在');
-                }
-            }elseif($do=='check'){ //判断用户名称是否已被占用
-                $userid   = $this->request->post('userid',0,'intval');
-                $username = $this->request->post('username','','strip_sql');
-                $where[]  = ['username','=',$username];
-                if($userid) $where[] = ['userid','<>',$userid];
-                $rs  = M::one($where);
-                $msg = $rs ? ['code'=>1,'msg'=>'用户【'.$username.'】已经存在'] : ['code'=>0,'msg'=>'可用'];
-                return $this->returnMsg($msg);
+            switch ($do) {
+                case 'json': //管理员列表数据
+                    $where = [[],[['username', '=', $this->manUser['username']]]];
+                    return $this->returnMsg((new M())->listQuery($where[$this->getRoleExt()] ?? [],'|password,passsalt'));
+
+                case 'organ': //组织机构JSON数据
+                    return json_encode(Organ::order(['listorder'=>'asc'])->column('*'));
+
+                case 'info': //用户信息(弹窗信息)
+                    $username = $this->request->get('username','','strip_sql');
+                    $rs = M::one(['username'=>$username]);
+                    if($rs){
+                        $rs->password = $rs->passsalt = $rs->token = '';
+                        $rs->areaname = Area::getAreaStr($rs->areaid, ' - ');
+                        $rs->role_name = Roles::cache($rs->roleid)['role_name'] ?? '无效角色';
+                        return $this->returnMsg($rs, 1);
+                    }else{
+                        return $this->returnMsg('用户不存在');
+                    }
+
+                case 'check': //用户名是否已被占用判断
+                    $userid   = $this->request->post('userid', 0, 'intval');
+                    $username = $this->request->post('username', '', 'strip_sql');
+                    $where[]  = ['username','=',$username];
+                    if($userid) $where[] = ['userid','<>',$userid];
+                    $rs  = M::one($where);
+                    $msg = $rs ? ['code'=>1,'msg'=>'用户【'.$username.'】已经存在'] : ['code'=>0,'msg'=>'可用'];
+                    return $this->returnMsg($msg);
             }
         }
         $this->assign([
             'limit' => 10,
-            'organ' => json_encode($organ),
+            'organ' => json_encode(Organ::order(['listorder'=>'asc'])->column('*')),
             'roles' => json_encode(Roles::where("state > 0")->order('listorder','asc')->column('role_name','roleid')) //角色ID=>角色名
         ]);
         return $this->fetch();
@@ -95,7 +100,7 @@ class Manager extends AdminBase
 
     /**
      * 用户编辑
-     * @param  string   $do   快编操作
+     * @param  string  $do  快编操作
      * @return html/json
      */
     public function edit(string $do = '')

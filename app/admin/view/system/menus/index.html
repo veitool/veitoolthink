@@ -26,7 +26,7 @@ layui.use(['trTable','iconPicker','buildItems'],function(){
     var map_root = layui.cache.maps;
     var app_root = map_root + 'system.menus/';
     var layer = layui.layer,form = layui.form,admin = layui.admin,treeTable = layui.trTable;
-    var category = <?=$category?>,cates = {};
+    var cates = {}, category = JSON.parse('<?=$category?>');
     /*解析顶部分组选项*/
     var tab = $("#menus_tab");
     $.each(category,function(k,v){cates[v.catid]=v.title;tab.append('<li catid="'+ v.catid +'">'+ v.title +'</li>');});

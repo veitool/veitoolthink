@@ -55,10 +55,10 @@ class Base extends Model
 
     /**
      * 获取单条数据
-     * @param  string|array  $where   查询条件
-     * @param  string        $field   查询字段
-     * @param  string|array  $order   排序
-     * @return object|null|array
+     * @param   string|array  $where  查询条件
+     * @param   string        $field  查询字段
+     * @param   string|array  $order  排序
+     * @return  object|null|array
      */
     public static function one(string|array $where = '', string $field = '*', string|array $order = [])
     {
@@ -67,10 +67,10 @@ class Base extends Model
 
     /**
      * 获取多条数据
-     * @param  string|array  $where   查询条件
-     * @param  string        $field   查询字段
-     * @param  string|array  $order   排序
-     * @return object|array
+     * @param   string|array  $where  查询条件
+     * @param   string        $field  查询字段
+     * @param   string|array  $order  排序
+     * @return  object|array
      */
     public static function all(string|array $where = '', string $field = '*', string|array $order = [])
     {
@@ -135,7 +135,7 @@ class Base extends Model
 
     /**
      * 根据结果提交滚回事务
-     * @param   bool|int   $res   结果状态
+     * @param   bool|int  $res  结果状态
      * @return  mixed
      */
     public static function checkTrans(bool|int $res = false)

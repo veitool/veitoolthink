@@ -29,32 +29,31 @@ class SystemSms extends Base
 
     /**
      * 短信记录（分页）
-     * @param  array          $where    条件
-     * @param  array|string   $order    排序
-     * @param  string         $fields   字段
-     * @param  int            $limit    条数
-     * @return object
+     * @param   array         $where   查询条件
+     * @param   string        $fields  查询字段
+     * @param   array|string  $order   查询排序
+     * @param   int           $limit   查询条数
+     * @return  object
      */
-    public function listQuery(array $where = [], array|string $order = ['id'=>'desc'], string $fields = '*', int $limit = 0)
+    public function listQuery(array $where = [], string $fields = '*', array|string $order = ['id'=>'desc'], int $limit = 0)
     {
-        $d = request()->get('','','strip_sql');
+        $d = request()->get('', '', 'strip_sql');
         $kw = $d['kw'] ?? '';
-        $fds = ['mobile','message','editor','code'];
+        $fds = ['mobile','message','creator','code'];
         $field = isset($d['fields']) && isset($fds[$d['fields']]) ? $d['fields'] : -1;
-        $sotime = $d['sotime'] ?? '';
-        $limit = $limit>0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
-        if($kw!=''){
-            if($field>-1){
-                $where[] = $field==1 ? [$fds[$field],'LIKE', '%'.$kw.'%'] : [$fds[$field],'=',$kw];
+        if($kw != ''){
+            if($field > -1){
+                $where[] = $field == 1 ? [$fds[$field],'LIKE', '%'.$kw.'%'] : [$fds[$field],'=',$kw];
             }else{
                 $where[] = [implode('|',$fds),'LIKE', '%'.$kw.'%'];
             }
         }
-        if(strpos($sotime,' - ')!==false){
-            $t = explode(' - ',$sotime);
+        if(isset($d['sotime']) && strpos($d['sotime'],' - ') !== false){
+            $t = explode(' - ',$d['sotime']);
             $where[] = ['add_time','>=',strtotime($t[0]." 00:00:00")];
             $where[] = ['add_time','<=',strtotime($t[1]." 23:59:59")];
         }
+        $limit = $limit > 0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
         return $this->where($where)->order($order)->field($fields)->paginate($limit);
     }
 

@@ -19,7 +19,7 @@ class Sequence extends AdminBase
 {
     /**
      * 单据前缀列表
-     * @param  string   $do   异步数据
+     * @param  string  $do  异步数据
      * @return mixed
      */
     public function index(string $do = '')
@@ -48,7 +48,7 @@ class Sequence extends AdminBase
 
     /**
      * 单据前缀编辑
-     * @param  string   $do   快编操作
+     * @param  string  $do  快编操作
      * @return html/json
      */
     public function edit(string $do = '')

@@ -76,21 +76,21 @@ layui.use(['vinfo', 'buildItems'], function(){
     var map_root = layui.cache.maps;
     var app_root = map_root + 'system.manager/';
     var layer = layui.layer,table=layui.table,form=layui.form,admin=layui.admin;
-    var Roles = <?=$roles?>;
+    var Roles = JSON.parse('<?=$roles?>');
     /*顶部类别构建*/
     admin.util.buildOption('#search_roles_select',Roles,'选择角色');
     /*==============左树结构===============*/
-    var organObj, organData, Organ = {}, organArr = <?=$organ?>; /*左树 选中数据 和 总树数据*/
+    var organObj, organData, Organ = {}, organArr = JSON.parse('<?=$organ?>'); /*左树 选中数据 和 总树数据*/
     for(let v of organArr){Organ[v.id] = v.title}
-    function renderTree(data,load){
+    function renderTree(data, load){
         if(!load) organObj = data[0];
         if(data){
             organData = admin.util.toTree(data);
-            doTree(organData,load);
+            doTree(organData, load);
         }else{
             admin.req(app_root + "index?do=organ",function(res){
                 organData = admin.util.toTree(res);
-                doTree(organData,load);
+                doTree(organData, load);
             });
         }
     }
@@ -123,7 +123,7 @@ layui.use(['vinfo', 'buildItems'], function(){
         layer.confirm('确定要删除所选机构吗？',function(){
             admin.req(app_root+"odel",{id:organObj.id},function(res){
                 layer.msg(res.msg,{shade:[0.4,'#000'],time:1500},function(){
-                    if(res.code==1) renderTree(res.data,true);
+                    if(res.code==1) renderTree(res.data, true);
                 });
             },'post',{headersToken:true});
         });
@@ -161,7 +161,7 @@ layui.use(['vinfo', 'buildItems'], function(){
                         layer.msg(res.msg,{shade:[0.4,'#000'],time:1500},function(){
                             if(res.code==1){
                                 layer.close(index);
-                                renderTree(res.data,true);
+                                renderTree(res.data, true);
                             }
                             btn.removeAttr('stop');
                         });

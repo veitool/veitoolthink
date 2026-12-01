@@ -42,7 +42,7 @@ class Index extends AdminBase
 
     /**
      * 获取左侧菜单和用户信息
-     * @param  int   $do   是否更新字典缓存0否1是
+     * @param  int  $do  是否更新字典缓存0否1是
      * @return html/json
      */
     public function json(int $do = 0)

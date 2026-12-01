@@ -32,7 +32,7 @@ class SystemMenus extends Base
 
     /**
      * 获取层级管理菜单（递归 用于左侧栏目 调用）
-     * @param   array    $data    菜单集或会员信息集(必须含键：userid、role_menuid/group_menuid)
+     * @param   array  $data  菜单集或会员信息集(必须含键：userid、role_menuid/group_menuid)
      * @return  array
      */
     public static function getMenus(array $data = [])
@@ -68,8 +68,8 @@ class SystemMenus extends Base
 
     /**
      * 系统管理菜单缓存
-     * @param   int     $s    是否重置缓存
-     * @param   int     $t    菜单区分 默认1 1:后台菜单 2:会员菜单
+     * @param   int  $s  是否重置缓存
+     * @param   int  $t  菜单区分 默认1 1:后台菜单 2:会员菜单
      * @return  array
      */
     public static function cache(int $s = 0, int $t = 1)

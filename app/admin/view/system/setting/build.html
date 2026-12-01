@@ -36,7 +36,8 @@
 layui.use(['buildItems'],function(){
     var app_root = layui.cache.maps + 'system.setting/';
     var table=layui.table,form=layui.form,admin=layui.admin;
-    var datas = <?=$datas?>, addons = <?=$addons?>;
+    var datas = JSON.parse('<?=$datas?>');
+    var addons = JSON.parse('<?=$addons?>');
     var types = {}; $.each(datas.types,function(k,v){types[k] = v +'：'+ k;}); /*重构[配置类型]数据*/
     /*解析顶部分组选项*/
     var tab = $("#settings_tab");

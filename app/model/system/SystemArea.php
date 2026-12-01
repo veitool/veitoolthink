@@ -35,9 +35,9 @@ class SystemArea extends Base
 
     /**
      * 获取地区名称串
-     * @param  string   $aid   地区ID串
-     * @param  string   $fg    分隔符
-     * @return string   返回地区名，如：广东-广州-番禺
+     * @param  string  $aid  地区ID串
+     * @param  string  $fg   分隔符
+     * @return string  返回地区名，如：广东-广州-番禺
      */
     public static function getAreaStr(string $aid = '', string $fg = '-')
     {
@@ -54,8 +54,8 @@ class SystemArea extends Base
 
     /**
      * 获取层级地区JSON数据（递归 用于手机版 调用 该方法已废用）
-     * @param   array    $data  地区数据
-     * @param   int      $pid   上级ID
+     * @param   array  $data  地区数据
+     * @param   int    $pid   上级ID
      * @return  array
      */
     public static function getAreaJson(array $data = [], int $pid = 0)
@@ -80,8 +80,8 @@ class SystemArea extends Base
 
     /**
      * 缓存地区数据
-     * @param   int   $reset   是否重置缓存
-     * @param   int   $flag    是否返回键值对数据
+     * @param   int  $reset  是否重置缓存
+     * @param   int  $flag   是否返回键值对数据
      * @return  array
      */
     public static function cache(int $reset = 0, int $flag = 0)

@@ -23,8 +23,8 @@ class SystemOrgan extends Base
 
     /**
      * 获取所有子类ID串
-     * @param  int   $id   ID
-     * @return string
+     * @param   int  $id  ID
+     * @return  string
      */
     public static function getChild(int $id = 0)
     {

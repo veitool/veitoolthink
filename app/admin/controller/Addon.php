@@ -165,9 +165,9 @@ class Addon extends AdminBase
 
     /**
      * 插件配置管理
-     * @param  string   $do      操作参数
-     * @param  string   $addon   插件名称
-     * @param  string   $group   配置分组
+     * @param  string  $do     操作参数
+     * @param  string  $addon  插件名称
+     * @param  string  $group  配置分组
      * @return mixed
      */
     public function setting(string $do = '', string $addon = '', string $group = '')

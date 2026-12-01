@@ -64,7 +64,7 @@
 </script>
 <!--JS部分-->
 <script>
-var addons = <?=$addons?>;
+var addons = JSON.parse('<?=$addons?>');
 layui.use(function(){
     var type  = 0; // 0全部 1免费 2付费
     var table = layui.table,admin=layui.admin,form=layui.form;

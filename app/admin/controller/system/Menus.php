@@ -21,7 +21,7 @@ class Menus extends AdminBase
 {
     /**
      * 菜单列表
-     * @param  string   $do   异步数据
+     * @param  string  $do  异步数据
      * @return mixed
      */
     public function index(string $do = '')
@@ -86,7 +86,7 @@ class Menus extends AdminBase
 
     /**
      * 菜单编辑
-     * @param  string   $do   快编参数
+     * @param  string  $do  快编参数
      * @return html/json
      */
     public function edit(string $do = '')
@@ -226,7 +226,7 @@ class Menus extends AdminBase
 
     /**
      * 分类编辑
-     * @param  string   $do   操作参数
+     * @param  string  $do  操作参数
      * @return html/json
      */
     public function catedit(string $do = '')

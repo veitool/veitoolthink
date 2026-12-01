@@ -30,13 +30,13 @@ class SystemDict extends Base
 
     /**
      * 获取所有子类ID串
-     * @param  int   $id   ID
-     * @return string
+     * @param   int  $id  ID
+     * @return  string
      */
     public static function getChild(int $id = 0)
     {
         $id = abs($id);
-        if($id>0){
+        if($id > 0){
             $rs = self::where("(id = $id OR FIND_IN_SET($id,arrparentid))")->column('id');
             $id = $rs ? implode(',', $rs) : '';
         }
@@ -45,7 +45,7 @@ class SystemDict extends Base
 
     /**
      * 系统数据字典缓存 [字典标识1=>[字典项集合],字典标识n=>[字典项集合n],..]
-     * @param   int   $s   是否重置缓存
+     * @param   int  $s  是否重置缓存
      * @return  array
      */
     public static function cache(int $s = 0)

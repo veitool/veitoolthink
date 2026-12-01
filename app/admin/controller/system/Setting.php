@@ -110,7 +110,7 @@ class Setting extends AdminBase
 
     /**
      * 系统配置构建列表
-     * @param  string   $do   异步数据/操作
+     * @param  string  $do  异步数据/操作
      * @return html/json
      */
     public function build(string $do = '')
@@ -175,7 +175,7 @@ class Setting extends AdminBase
 
     /**
      * 配置项编辑
-     * @param  string   $do   快编操作
+     * @param  string  $do  快编操作
      * @return html/json
      */
     public function bedit(string $do = '')

@@ -24,7 +24,8 @@
 layui.use(['buildItems'], function(){
     var map_root = layui.cache.maps;
     var app_root = map_root + 'system.setting/';
-    var groups = <?=$groups?>, addons = <?=$addons?>;
+    var groups = JSON.parse('<?=$groups?>');
+    var addons = JSON.parse('<?=$addons?>');
     /*解析顶部分组选项*/
     var tab = $("#setting_tab");
     layui.each(groups,function(k,v){tab.append('<li group="'+ k +'">'+ v +'</li>');});

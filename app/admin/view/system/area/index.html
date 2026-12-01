@@ -27,7 +27,7 @@ layui.use(['buildItems'], function(){
         elem: '#areas',
         limit:100,
         even: true,
-        data: <?=$list?>,
+        data: JSON.parse('<?=$list?>'),
         cols: [[
             {type:'checkbox',align:'center',fixed:'left'},
             {field:'areaid',width:60,unresize:true,align:'center',title:'ID'},

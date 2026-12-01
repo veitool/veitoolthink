@@ -29,42 +29,43 @@ class SystemDictGroup extends Base
 
     /**
      * 字典组列表（分页）
-     * @param  array          $where    查询条件
-     * @param  string         $fields   排除字段
-     * @param  int            $limit    查询条数
-     * @param  array|string   $order    查询排序
-     * @return object
+     * @param   array         $where   查询条件
+     * @param   string        $fields  查询字段
+     * @param   array|string  $order   查询排序
+     * @param   int           $limit   查询条数
+     * @return  object
      */
-    public function listQuery(array $where = [], string $fields = '', int $limit = 0, array|string $order = ['id'=>'asc'])
+    public function listQuery(array $where = [], string $fields = '*', array|string $order = ['id'=>'asc'], int $limit = 0)
     {
-        $d = request()->get('','','strip_sql');
+        $d = request()->get('', '', 'strip_sql');
         $kw = $d['kw'] ?? '';
         $fds = ['title','code','sql','editor','note'];
         $field = isset($d['fields']) && isset($fds[$d['fields']]) ? $d['fields'] : -1;
-        $sotime  = $d['sotime'] ?? '';
-        $groupid = $d['groupid'] ?? '';
-        $limit = $limit>0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
-        $where[] = ['groupid','>',0];
-        if($kw!=''){
-            if($field>-1){
+        if($kw != ''){
+            if($field > -1){
                 $where[] = [$fds[$field],'=',$kw];
             }else{
                 $where[] = [implode('|',$fds),'LIKE', '%'.$kw.'%'];
             }
         }
-        if(strpos($sotime,' - ')!==false){
-            $t = explode(' - ',$sotime);
+        if(isset($d['sotime']) && strpos($d['sotime'],' - ') !== false){
+            $t = explode(' - ',$d['sotime']);
             $where[] = ['add_time','>=',strtotime($t[0]." 00:00:00")];
             $where[] = ['add_time','<=',strtotime($t[1]." 23:59:59")];
         }
-        if(is_numeric($groupid)) $where[] = ['groupid','IN', SystemDictGroup::getChild($groupid)];
+        if(isset($d['groupid']) && is_numeric($d['groupid'])){
+            $where[] = ['groupid','IN', SystemDictGroup::getChild($d['groupid'])];
+        }else{
+            $where[] = ['groupid','>',0];
+        }
+        $limit = $limit > 0 ? $limit : (isset($d['limit']) ? intval($d['limit']) : 10);
         return $this->where($where)->order($order)->withoutField($fields)->paginate($limit);
     }
 
     /**
      * 获取所有子类ID串
-     * @param  int   $id   ID
-     * @return string
+     * @param   int  $id  ID
+     * @return  string
      */
     public static function getChild(int $id = 0)
     {

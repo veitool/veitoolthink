@@ -19,7 +19,7 @@ class Online extends AdminBase
 {
     /**
      * 在线日志
-     * @param  string   $do   异步数据
+     * @param  string  $do  异步数据
      * @return mixed
      */
     public function index(string $do = '')

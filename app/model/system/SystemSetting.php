@@ -23,8 +23,8 @@ class SystemSetting extends Base
 
     /**
      * 列表(分页)
-     * @param  string|array  $where  查询条件
-     * @return object
+     * @param   string|array  $where  查询条件
+     * @return  object
      */
     public function listQuery(string|array $where = '')
     {
@@ -33,9 +33,9 @@ class SystemSetting extends Base
 
     /**
      * 列表
-     * @param  string|array  $where  查询条件
-     * @param  string        $field  查询的字段
-     * @return array
+     * @param   string|array  $where  查询条件
+     * @param   string        $field  查询的字段
+     * @return  array
      */
     public function listArray(string|array $where = '', string $field = '*')
     {
@@ -44,10 +44,10 @@ class SystemSetting extends Base
 
     /**
      * 获取配置信息
-     * @param  string|null  $name  配置名
-     * @return array
+     * @param   string  $name  配置名
+     * @return  array
      */
-    public static function getSetting(string|null $name = null)
+    public static function getSetting(?string $name = null)
     {
         $configs = self::column('value,type,name,addon');
         $result = [];
@@ -70,7 +70,7 @@ class SystemSetting extends Base
 
     /**
     * 载入配置数据
-    * @param   int   $reset   是否重置缓存
+    * @param   int  $reset  是否重置缓存
     * @return  array
     */
     public static function cache(int $reset = 0)

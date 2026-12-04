@@ -45,7 +45,7 @@ Since the package is only there to assist your IDE, it doesn't belong in product
 ### Choosing a version
 
 <!-- BEGIN: version-examples -->
-Releases of this package mirror Swoole releases: version `6.2.5` of this package documents Swoole `v6.2.5`. Note that
+Releases of this package mirror Swoole releases: version `6.3.0` of this package documents Swoole `v6.3.0`. Note that
 this package's tags have no `v` prefix, while Swoole's do. For the most accurate results, use the release that matches
 the Swoole version you actually run. You can check your installed version with:
 
@@ -56,15 +56,15 @@ php --ri swoole | grep Version
 Then require the matching release, e.g.:
 
 ```bash
-composer require --dev swoole/ide-helper:~6.2.5
+composer require --dev swoole/ide-helper:~6.3.0
 ```
 
-The `~6.2.5` constraint installs the newest `6.2.x` release that is `6.2.5` or later, so you pick up documentation
+The `~6.3.0` constraint installs the newest `6.3.x` release that is `6.3.0` or later, so you pick up documentation
 fixes made in later patch releases while staying on the same minor line as your Swoole extension. To pin one exact
-release instead, drop the `~` (`swoole/ide-helper:6.2.5`).
+release instead, drop the `~` (`swoole/ide-helper:6.3.0`).
 
-The `master` branch tracks the latest Swoole minor line (currently `6.2.x`). Older minor lines are released from their
-own maintenance branches (e.g. `6.1.x`), so a constraint like `~6.1.10` keeps working for them. To use the latest
+The `master` branch tracks the latest Swoole minor line (currently `6.3.x`). Older minor lines are released from their
+own maintenance branches (e.g. `6.2.x`), so a constraint like `~6.2.7` keeps working for them. To use the latest
 unreleased stubs from the `master` branch instead:
 
 ```bash
@@ -75,7 +75,7 @@ composer require --dev swoole/ide-helper:dev-master
 ## Requirements
 
 <!-- BEGIN: php-requirements -->
-Swoole 6.2 requires PHP 8.2 or later, and so do these stubs: they use PHP 8.2 syntax in their declarations and are
+Swoole 6.3 requires PHP 8.2 or later, and so do these stubs: they use PHP 8.2 syntax in their declarations and are
 checked against PHP 8.2 through 8.5 in CI. Set your IDE's or static analyzer's PHP language level to 8.2 or later so
 it can parse them.
 
@@ -122,35 +122,45 @@ instead, e.g. `composer require --dev swoole/ide-helper:~6.1.10`.
 
 Some Swoole features exist only when the extension is built with a particular configuration option. The stubs declare
 them unconditionally, so your IDE offers them even if your Swoole build doesn't include them; each one's docblock says
-what it needs. As of Swoole 6.2.5, the build options the stubs document are:
+what it needs. The build options the stubs document are listed below, each with the Swoole version since which it
+works as described:
 
 * Interoperability with PHP's own sockets extension (`Swoole\Server::getSocket()`, `Swoole\Server\Port::getSocket()`,
   `Swoole\Client::getSocket()`, passing a `\Socket` object to `Swoole\Event::add()`, and the `$__ext_sockets_*`
-  bookkeeping properties of `Swoole\Coroutine\Socket`): `--enable-sockets`.
+  bookkeeping properties of `Swoole\Coroutine\Socket`): `--enable-sockets` (since Swoole 5.1.0).
 * `Swoole\Thread` and the rest of the `Swoole\Thread\` namespace: PHP compiled with Zend Thread Safety (ZTS) enabled,
-  and Swoole installed with `--enable-swoole-thread`.
-* The `swoole_native_curl_*()` functions and the `SWOOLE_HOOK_NATIVE_CURL` hook flag: `--enable-swoole-curl`.
+  and Swoole installed with `--enable-swoole-thread` (since Swoole 6.0.0).
+* The `swoole_native_curl_*()` functions, and the `SWOOLE_HOOK_NATIVE_CURL` hook flag taking effect (the constant itself
+  is defined in every build): `--enable-swoole-curl` (since Swoole 4.6.0).
 * The coroutine-friendly PDO hook flags (`SWOOLE_HOOK_PDO_PGSQL`, `SWOOLE_HOOK_PDO_ODBC`, `SWOOLE_HOOK_PDO_ORACLE`,
   `SWOOLE_HOOK_PDO_SQLITE`, `SWOOLE_HOOK_PDO_FIREBIRD`): `--enable-swoole-pgsql`, `--with-swoole-odbc`,
-  `--with-swoole-oracle`, `--enable-swoole-sqlite`, and `--with-swoole-firebird` respectively.
+  `--with-swoole-oracle`, `--enable-swoole-sqlite` (all four since Swoole 5.1.0), and `--with-swoole-firebird`
+  (since Swoole 6.2.0) respectively.
 * Running file operations through io_uring (a Linux facility for asynchronous I/O), and the `SWOOLE_IOURING_*`
-  constants: `--enable-iouring` (or `--with-liburing-dir`).
-* Driving the sockets of `Swoole\Coroutine\Http\Server` through io_uring as well, which changes nothing in how the
-  server is used from PHP: `--enable-uring-socket`, on top of one of the two io_uring options above.
-* The experimental "stdext" module (calling methods directly on plain strings, arrays, and streams, plus functions
-  such as `swoole_typed_array()`): `--enable-swoole-stdext`.
+  constants: `--enable-iouring` (since Swoole 6.0.0) or `--with-liburing-dir` (since Swoole 6.2.0).
+* Driving coroutine sockets through io_uring as well (those of `Swoole\Coroutine\Socket`, `Swoole\Coroutine\Client`,
+  the coroutine HTTP and HTTP/2 clients, `Swoole\Coroutine\Http\Server`, and sockets hooked by
+  `Swoole\Runtime::enableCoroutine()`), which changes nothing in how they're used from PHP: `--enable-uring-socket`
+  (since Swoole 6.2.0), on top of one of the two io_uring options above.
 * `Swoole\Coroutine::getExecuteTime()`, which reports how long the current coroutine has been running:
-  `--enable-swoole-coro-time`. The official `phpswoole/swoole` Docker images are built without it.
+  `--enable-swoole-coro-time` (since Swoole 5.0.0). The official `phpswoole/swoole` Docker images are built without it.
 * Resolving DNS through the c-ares library, which is what makes the `Swoole\Constant::OPTION_DNS_LOOKUP_RANDOM` runtime
-  option take effect in `Swoole\Coroutine::gethostbyname()`: `--enable-cares`.
+  option take effect in `Swoole\Coroutine::gethostbyname()`: `--enable-cares` (since Swoole 4.7.0).
 * Debug logging, reported by the `SWOOLE_DEBUG` constant (`true` in such a build, `false` otherwise):
-  `--enable-debug-log`.
+  `--enable-debug-log` (since Swoole 4.2.11).
+* Trace logging, i.e. log messages of level `SWOOLE_LOG_TRACE` for the parts of Swoole chosen with the `SWOOLE_TRACE_*`
+  flags (setting `trace_flags`): `--enable-trace-log` (since Swoole 4.3.2), or `--enable-debug-log`, which turns it on
+  as well (since Swoole 4.5.3).
+* Brotli and Zstandard compression of HTTP messages (the `br` and `zstd` encodings, in the HTTP servers and the coroutine
+  HTTP client), and the `SWOOLE_HAVE_BROTLI` constant: Brotli is built in automatically when the build finds the brotli
+  library, unless `--disable-brotli` is given (`--enable-brotli` makes it required, and `--with-brotli-dir` points the
+  build at a specific installation); Zstandard needs `--enable-zstd` (all since Swoole 6.0.0).
 * A coroutine-friendly copy of PHP 8.4's `ftp` extension compiled into Swoole in place of the original: the `ftp_*()`
-  functions, the `FTP\Connection` class, and the `FTP_*` constants, with `ftp_ssl_connect()` included when OpenSSL is
-  available: `--enable-swoole-ftp`.
+  functions (`ftp_ssl_connect()` included), the `FTP\Connection` class, and the `FTP_*` constants:
+  `--enable-swoole-ftp` (since Swoole 6.2.0).
 * A coroutine-friendly copy of the PECL `ssh2` extension compiled into Swoole in place of the original: the `ssh2_*()`
   functions, the `SSH2_*` constants, and the `ssh2.*` stream wrappers, except that `ssh2_poll()` is not provided:
-  `--with-swoole-ssh2[=DIR]`.
+  `--with-swoole-ssh2[=DIR]` (since Swoole 6.2.0).
 
 The last two replace the stock extensions outright: PHP refuses to load Swoole next to the `ftp` or `ssh2` extension
 in such a build. This package ships no stubs for them, on purpose. The functions keep their original names and
@@ -162,6 +172,20 @@ SSL/TLS support is not on this list because it is no longer optional: since Swoo
 dependency and the former `--enable-openssl` option no longer exists (only `--with-openssl-dir=DIR` remains, purely to
 point the build at a specific OpenSSL installation). Releases of this package for Swoole 6.1 and earlier still
 document it.
+
+The experimental "stdext" module (calling methods directly on plain strings, arrays, and streams, plus functions such
+as `swoole_typed_array()`) is not on this list either: Swoole 6.3.0 removed it, together with its
+`--enable-swoole-stdext` option. Releases of this package for Swoole 6.1 and 6.2 still document it.
+
+Native Windows builds (supported since Swoole 6.3.0) are configured through `config.w32` instead, and take the same
+options as above, with these differences:
+
+* The sockets interoperability option is `--enable-php-sockets` instead of `--enable-sockets`.
+* ODBC is `--enable-swoole-odbc` instead of `--with-swoole-odbc`.
+* Brotli and Zstandard support is always built in; there are no options for it.
+* There are no io_uring options, since io_uring is a Linux facility.
+* The PDO options are accepted, but the Windows build doesn't compile Swoole's code for those hooks, so don't count
+  on the `SWOOLE_HOOK_PDO_*` flags in a native Windows build.
 
 ## Reading the docblocks
 
@@ -185,20 +209,21 @@ Besides the standard PHPDoc tags, the stubs use a few conventions you'll see in 
 ## PHP configuration settings
 
 <!-- BEGIN: ini-directives -->
-Swoole's behavior can be tuned with the following ini directives (as of Swoole 6.2.5):
+Swoole's behavior can be tuned with the following ini directives ("Since" is the Swoole version since which each one
+works as listed):
 
-| Directive                            | Type    | Default           | Where it can be set |
-|--------------------------------------|---------|-------------------|---------------------|
-| `swoole.enable_library`              | Boolean | `On`              | Anywhere            |
-| `swoole.enable_fiber_mock`           | Boolean | `Off`             | Anywhere            |
-| `swoole.enable_preemptive_scheduler` | Boolean | `Off`             | Anywhere            |
-| `swoole.display_errors`              | Boolean | `On`              | Anywhere            |
-| `swoole.use_shortname`               | Boolean | `On`              | `php.ini` only      |
-| `swoole.socket_buffer_size`          | Integer | `8388608` (8 MiB) | Anywhere            |
-| `swoole.blocking_detection`          | Boolean | `Off`             | `php.ini` only      |
-| `swoole.blocking_threshold`          | Integer | `100000` (100 ms) | `php.ini` only      |
-| `swoole.profile`                     | Boolean | `Off`             | `php.ini` only      |
-| `swoole.leak_detection`              | Boolean | `Off`             | `php.ini` only      |
+| Directive                            | Type    | Default           | Where it can be set | Since   |
+|--------------------------------------|---------|-------------------|---------------------|---------|
+| `swoole.enable_library`              | Boolean | `On`              | Anywhere            | `4.4.0` |
+| `swoole.enable_fiber_mock`           | Boolean | `Off`             | Anywhere            | `5.1.0` |
+| `swoole.enable_preemptive_scheduler` | Boolean | `Off`             | Anywhere            | `4.4.0` |
+| `swoole.display_errors`              | Boolean | `On`              | Anywhere            | `4.0.0` |
+| `swoole.use_shortname`               | Boolean | `On`              | `php.ini` only      | `4.0.0` |
+| `swoole.socket_buffer_size`          | Integer | `8388608` (8 MiB) | Anywhere            | `6.2.0` |
+| `swoole.blocking_detection`          | Boolean | `Off`             | `php.ini` only      | `6.2.0` |
+| `swoole.blocking_threshold`          | Integer | `100000` (100 ms) | `php.ini` only      | `6.2.0` |
+| `swoole.profile`                     | Boolean | `Off`             | `php.ini` only      | `6.2.0` |
+| `swoole.leak_detection`              | Boolean | `Off`             | `php.ini` only      | `6.2.0` |
 
 "`php.ini` only" directives can't be changed with `ini_set()` at runtime; set them in a `php.ini` file, or with
 `php -d` on the command line.
@@ -232,13 +257,13 @@ Swoole's behavior can be tuned with the following ini directives (as of Swoole 6
 ## Contributing
 
 Bug reports and pull requests are welcome. If a stub doesn't match Swoole, please cite the relevant code in
-[swoole-src](https://github.com/swoole/swoole-src) at the matching release tag (e.g. `v6.2.5`). A few rules:
+[swoole-src](https://github.com/swoole/swoole-src) at the matching release tag (e.g. `v6.3.0`). A few rules:
 
 * Compare against swoole-src's actual C/C++ source. Don't use the `.stub.php` files shipped in swoole-src as a source;
   they aren't reliable for this work.
 * Don't hand-edit `src/swoole_library/`; it's copied from the matching [swoole/library](https://github.com/swoole/library)
   release.
-* Inline declarations must be valid PHP 8.2 syntax (the minimum PHP version Swoole 6.2 supports).
+* Inline declarations must be valid PHP 8.2 syntax (the minimum PHP version Swoole 6.3 supports).
 * Before submitting, run the same checks as CI:
 
   ```bash

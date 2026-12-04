@@ -40,15 +40,15 @@ class Client
     public string $errMsg = '';
 
     /**
-     * Unused. The property is declared for backward compatibility but, as of Swoole 6.2.5, is never updated by
-     * Swoole; it always stays -1. Use property $socket to access the underlying connection instead.
+     * Unused. The property is declared for backward compatibility but is never updated by Swoole; since Swoole 4.2.10,
+     * it always stays -1. Use property $socket to access the underlying connection instead.
      *
      * @see \Swoole\Coroutine\Http2\Client::$socket
      */
     public int $sock = -1;
 
     /**
-     * Unused. The property is declared for backward compatibility but, as of Swoole 6.2.5, is never updated by
+     * Unused. The property is declared for backward compatibility but, since Swoole 4.4.0, is never updated by
      * Swoole; it always stays 0.
      */
     public int $type = 0;
@@ -81,7 +81,9 @@ class Client
     public ?string $host = null;
 
     /**
-     * Port of the server to connect to, as passed to the constructor.
+     * Port of the server to connect to, as passed to the constructor. Since Swoole 6.3.0, when 0 is passed, this
+     * property holds the default port actually used instead: 443 when the connection is made over TLS/SSL, or 80
+     * otherwise. Before 6.3.0, it held 0 in that case.
      */
     public int $port = 0;
 
@@ -109,7 +111,9 @@ class Client
      * The constructor only stores the connection details in properties $host, $port, and $ssl; the actual connection
      * is not established until method connect() is called.
      *
-     * A \Swoole\Coroutine\Http2\Client\Exception is thrown when $host is an empty string. Since Swoole 6.2.4, calling
+     * A \Swoole\Coroutine\Http2\Client\Exception is thrown when $host is an empty string, or (since Swoole 6.3.0) when
+     * $port is below 0 or above 65535 for a host that isn't a Unix domain socket (0 is accepted and means the default
+     * port, i.e., 443 with TLS/SSL, or 80 without). Since Swoole 6.2.4, calling
      * the constructor a second time on the same object throws an \Error, since that would replace the connection the
      * object already manages.
      *
@@ -120,6 +124,7 @@ class Client
      *                       "--enable-openssl" included, and the constructor threw a
      *                       \Swoole\Coroutine\Http2\Client\Exception otherwise; since Swoole 6.2.0, OpenSSL support
      *                       is always built in, so this option is always supported.
+     * @throws Client\Exception When $host is empty, or (since Swoole 6.3.0) $port is out of range.
      * @throws \Error When the constructor is called more than once on the same object (since Swoole 6.2.4).
      */
     public function __construct(string $host, int $port = 80, bool $open_ssl = false)
@@ -142,8 +147,13 @@ class Client
      * The settings are merged into any settings passed to previous calls of this method, and can be changed both
      * before and after connecting.
      *
+     * Since Swoole 6.3.0, an invalid setting (e.g., an SSL certificate file that doesn't exist once the client is
+     * connected) makes this method throw a \Swoole\Exception, and the settings given aren't merged into property
+     * $setting. Before 6.3.0, such a setting was reported with a warning at most, and the settings were merged anyway.
+     *
      * @param array $settings Client settings.
-     * @return bool Always TRUE.
+     * @return bool Always TRUE (since Swoole 6.3.0, an invalid setting throws instead, as described above).
+     * @throws \Swoole\Exception When a setting is invalid (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\Http2\Client::$setting
      */
     public function set(array $settings): bool
@@ -202,6 +212,10 @@ class Client
      * @return int|false ID of the HTTP/2 stream created for the request (an odd number, increasing with every
      *                   request), or FALSE on failure (e.g., when the client is not connected), with properties
      *                   $errCode and $errMsg updated accordingly.
+     * @throws Client\Exception Since Swoole 6.3.0, when a cookie of the request has a "name=value" pair longer than
+     *                          4096 bytes, or when the compressed headers of the request are larger than the
+     *                          biggest frame the server accepts (16384 bytes, unless the server advertises a larger
+     *                          limit); the connection is closed in the latter case.
      * @see \Swoole\Coroutine\Http2\Client::recv()
      */
     public function send(Request $request): int|false
@@ -249,7 +263,18 @@ class Client
      *                        - No complete frame is received within the given timeout, or reading from the socket fails
      *                        (e.g., because the server closed the connection).
      *                        - A GOAWAY frame is received. The connection gets closed, and properties $errCode, $errMsg
-     *                        and $serverLastStreamId are updated based on the content of the frame.
+     *                        and $serverLastStreamId are updated based on the content of the frame. Since Swoole 6.2.6,
+     *                        a GOAWAY frame too short to be valid closes the connection too, with property $errCode set
+     *                        to SWOOLE_HTTP2_ERROR_FRAME_SIZE_ERROR and $serverLastStreamId left unchanged.
+     *                        - Since Swoole 6.2.7, a PING frame whose payload isn't exactly 8 bytes long, as the
+     *                        HTTP/2 protocol requires. The connection gets closed, with property $errCode set to
+     *                        SWOOLE_HTTP2_ERROR_FRAME_SIZE_ERROR.
+     *                        - Since Swoole 6.3.0, a WINDOW_UPDATE or RST_STREAM frame whose payload isn't exactly 4
+     *                        bytes long, as the HTTP/2 protocol requires. The connection gets closed, with property
+     *                        $errCode set to SWOOLE_HTTP2_ERROR_FRAME_SIZE_ERROR.
+     *                        - Since Swoole 6.3.0, a SETTINGS frame announcing a maximum frame size outside the range
+     *                        the HTTP/2 protocol allows (16384 to 16777215 bytes). The connection gets closed, with
+     *                        property $errCode set to SWOOLE_HTTP2_ERROR_PROTOCOL_ERROR.
      *                        - A received frame can't be handled, e.g., when sending back a SETTINGS/PING
      *                        acknowledgement or a WINDOW_UPDATE frame fails, or when the payload of a gzip-compressed
      *                        DATA frame can't be decompressed.

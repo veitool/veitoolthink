@@ -13,6 +13,8 @@ use Swoole\Coroutine\Socket;
  *
  * Objects of this class can be used in PHP CLI mode only.
  *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @not-serializable Objects of this class cannot be serialized.
  */
 class Process
@@ -488,9 +490,10 @@ class Process
      * This method can be used both in the process where the object is created and in the child process, each reading
      * from its own end of the pipe. By default the method blocks until data is available.
      *
-     * @param int $size Maximum number of bytes to read.
+     * @param int $size Maximum number of bytes to read. Since Swoole 6.3.0, it must be greater than 0.
      * @return string|false Returns the data read on success; returns false, with an E_WARNING level error thrown out,
-     *                      when the process doesn't have a pipe. It also returns false, without any error raised, when
+     *                      when the process doesn't have a pipe, or (since Swoole 6.3.0) when $size isn't greater than
+     *                      0. It also returns false, without any error raised, when
      *                      the read itself fails (e.g., when the pipe is in non-blocking mode and no data is
      *                      available).
      * @see \Swoole\Process::write()
@@ -564,11 +567,16 @@ class Process
      *
      * @param string $exec_file Path of the executable file. It's passed to system call execv() as is, which means
      *                          environment variable PATH is not searched and thus an absolute path should be used.
+     *                          Since Swoole 6.3.0, a path containing a NUL byte is rejected with a \ValueError thrown.
      * @param array $args Arguments to be passed to the executable file. Each element is converted to string
      *                    implicitly. $exec_file itself is passed as the first argument (argv[0]) implicitly, and thus
-     *                    should not be included in this array.
-     * @return bool Returns false, with an E_WARNING level error thrown out, when the executable file can't be
-     *              executed. Nothing is returned on success.
+     *                    should not be included in this array. Since Swoole 6.3.0, an element containing a NUL byte
+     *                    is rejected with a \ValueError thrown (before 6.3.0, it was silently cut short at the NUL
+     *                    byte), and an element that can't be converted to a string stops the method with the
+     *                    conversion error thrown, before anything is executed.
+     * @return bool Returns false, with an E_WARNING level error thrown out, when $exec_file is an empty string or the
+     *              executable file can't be executed. Nothing is returned on success.
+     * @throws \ValueError Since Swoole 6.3.0, when $exec_file or an element of $args contains a NUL byte.
      */
     public function exec(string $exec_file, array $args): bool
     {
@@ -655,6 +663,10 @@ class Process
      * (e.g., through method \Swoole\Process::start()) starts with no handlers registered and has to register its own;
      * before 6.2.5, the child still counted the parent's handlers as registered even though they were never called
      * there, which could make method \Swoole\Coroutine\System::waitSignal() fail in the child.
+     *
+     * Before Swoole 6.2.6, in a build with thread support, handlers registered from the main thread could crash the
+     * whole process when another thread ended, or when a user process of a server running in SWOOLE_THREAD mode
+     * started.
      *
      * @param int $signal_no The signal number, e.g., SIGTERM, SIGUSR1, or SIGCHLD.
      * @param callable|int|null $callback The callback function, called with the signal number as its only argument

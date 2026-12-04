@@ -102,12 +102,15 @@ class Client
      * The body of the next request, as set using method Client::setData() or Client::post().
      *
      * It's NULL until a request body is set. An array value is sent as an urlencoded form (or as a multipart/form-data
-     * form when files have been added).
+     * form when files have been added). Since Swoole 6.3.0, it can also be a readable PHP stream resource (see method
+     * setData()). PHP has no native type for a resource, so the property is declared as mixed here; the @var tag below
+     * lists the types it actually holds.
      *
+     * @var string|array|resource|null
      * @see \Swoole\Coroutine\Http\Client::setData()
      * @see \Swoole\Coroutine\Http\Client::post()
      */
-    public string|array|null $requestBody = null;
+    public mixed $requestBody = null;
 
     /**
      * The files to upload with the next request, as added using methods Client::addFile() and Client::addData(). Each
@@ -143,14 +146,25 @@ class Client
      * For failed requests, the value is one of the SWOOLE_HTTP_CLIENT_ESTATUS_* constants:
      *   - SWOOLE_HTTP_CLIENT_ESTATUS_CONNECT_FAILED (-1): failed to connect to the server.
      *   - SWOOLE_HTTP_CLIENT_ESTATUS_REQUEST_TIMEOUT (-2): the request timed out.
-     *   - SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET (-3): the connection was reset by the server.
+     *   - SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET (-3): the connection was reset by the server. Since Swoole 6.2.6,
+     *     this is also the case when the server closes the connection before the response is complete (e.g., fewer
+     *     bytes of body than its "Content-Length" header says, or a chunked body without its final chunk); before,
+     *     such a cut-off response was accepted as a successful one when the server had asked to close the connection
+     *     (e.g., with a "Connection: close" header, or by answering in HTTP/1.0). A response that has neither a
+     *     "Content-Length" header nor chunked encoding ends when the connection closes, so it's still accepted.
+     *     Since Swoole 6.3.0, this is also the case when setting "body_decompression" is on and the compressed body
+     *     of the response is corrupt or stops before the end of the compressed data (property $errCode is then
+     *     SWOOLE_ERROR_HTTP_INVALID_PROTOCOL); before, such a body could be accepted, cut short or still compressed.
      *   - SWOOLE_HTTP_CLIENT_ESTATUS_SEND_FAILED (-4): failed to send the request.
      */
     public int $statusCode = 0;
 
     /**
-     * The HTTP headers of the last response, with all header names in lowercase by default (setting "lowercase_header"
-     * controls this behavior).
+     * The HTTP headers of the last response, with all header names in lowercase (e.g., $client->headers['content-type']).
+     *
+     * Since Swoole 6.3.0, header names are always converted to lowercase. Before 6.3.0, that was only the default:
+     * setting "lowercase_header" could be set to FALSE to keep header names as the server sent them; that setting no
+     * longer exists.
      *
      * It's NULL before the first response arrives; it's reset back to NULL each time a new request is sent.
      */
@@ -189,6 +203,23 @@ class Client
     public string $body = '';
 
     /**
+     * Timing and size information about the last request, collected only when setting "collect_stats" is enabled
+     * (since Swoole 6.3.0).
+     *
+     * It's NULL when the setting is off. Otherwise, it's reset each time a new request is sent, and then filled as the
+     * request goes on, with keys such as "total_time", "pretransfer_time" (time until the connection was ready, in
+     * seconds), "starttransfer_time" (time until the first byte of the response arrived), "primary_ip" and
+     * "primary_port" (the server's address), "local_ip" and "local_port", "header_size", "request_size", "size_upload",
+     * "upload_content_length", "size_download", "download_content_length" (-1 when the response doesn't say), "http_version",
+     * and, over SSL/TLS, "ssl_verify_result". These keys mirror those returned by PHP function curl_getinfo().
+     *
+     * @see \Swoole\Coroutine\Http\Client::set()
+     * @see https://www.php.net/manual/en/function.curl-getinfo.php
+     * @since 6.3.0
+     */
+    public ?array $stats = null;
+
+    /**
      * Create a coroutine HTTP client.
      *
      * The client doesn't connect to the server until the first request is sent.
@@ -201,9 +232,10 @@ class Client
      * @param bool $ssl Whether to use SSL/TLS encryption. Before Swoole 6.2.0, this option was available only when
      *                  Swoole was installed with configuration option "--enable-openssl" included; since Swoole
      *                  6.2.0, OpenSSL support is always built in, so this option is always available.
-     * @throws \Swoole\Coroutine\Http\Client\Exception When the host is empty. Before Swoole 6.2.0, it was also
-     *                                                 thrown when SSL/TLS was requested but Swoole was installed
-     *                                                 without OpenSSL support.
+     * @throws \Swoole\Coroutine\Http\Client\Exception When the host is empty, or (since Swoole 6.3.0) when the port
+     *                                                 is below 0 or above 65535 (0 is accepted and means the default
+     *                                                 port). Before Swoole 6.2.0, it was also thrown when SSL/TLS was
+     *                                                 requested but Swoole was installed without OpenSSL support.
      * @throws \Error When the constructor is called more than once on the same object (since Swoole 6.2.4).
      */
     public function __construct(string $host, int $port = 0, bool $ssl = false)
@@ -225,14 +257,30 @@ class Client
      *
      * The settings given are merged into property $setting.
      *
+     * Since Swoole 6.3.0, setting "collect_stats" makes the client record timing and size information about each
+     * request in property $stats, and setting "lowercase_header" no longer exists (header names are always converted to
+     * lowercase, see property $headers).
+     *
+     * Since Swoole 6.3.0, an invalid setting (e.g., a negative "max_retries", a "write_func" that isn't callable, or an
+     * SSL certificate file that doesn't exist once the client is connected) makes this method throw a
+     * \Swoole\Exception, and the settings given aren't merged into property $setting. Before 6.3.0, such a setting
+     * was reported with a warning at most, the method still returned TRUE, and the settings were merged anyway.
+     *
      * @param array $settings Client settings, e.g., "timeout", "keep_alive", "websocket_mask", "websocket_compression",
-     *                        "http_compression", "body_decompression", "lowercase_header", "write_func" (a callback of
+     *                        "http_compression", "body_decompression", "collect_stats", "write_func" (a callback of
      *                        the form function ($client, string $data) that receives the response body piece by
      *                        piece as it arrives, instead of the body being collected into property $body), and
      *                        socket options. Since Swoole 6.2.4, when "body_decompression" is on and the server
      *                        compressed the response, the pieces handed to "write_func" are decompressed first;
-     *                        before 6.2.4, the callback received the raw compressed bytes.
-     * @return bool Return TRUE on success; return FALSE when an empty array is given.
+     *                        before 6.2.4, the callback received the raw compressed bytes. Since Swoole 6.3.0, a
+     *                        "write_func" callback that returns FALSE stops the download: the request fails, with
+     *                        property $errCode set to SOCKET_ECANCELED, property $statusCode set to
+     *                        SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET, and the connection closed. Any other return
+     *                        value (including none) keeps the data coming.
+     * @return bool Always TRUE since Swoole 6.3.0, even when an empty array is given (an invalid setting throws
+     *              instead, as described above); before 6.3.0, FALSE was returned (and nothing was changed) for an
+     *              empty array.
+     * @throws \Swoole\Exception When a setting is invalid (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\Http\Client::$setting
      */
     public function set(array $settings): bool
@@ -326,12 +374,36 @@ class Client
      *
      * A request carrying a body is sent using method "POST", unless another method has been set explicitly.
      *
-     * @param string|array $data The request body. An array is sent as an urlencoded form (or as a multipart/form-data
-     *                           form when files have been added).
-     * @return bool Return TRUE always.
+     * Since Swoole 6.3.0, $data can also be a readable PHP stream resource (e.g., one returned by fopen()): the body is
+     * then read from the stream piece by piece while the request is being sent, instead of being loaded into memory
+     * first, e.g.,
+     * ```php
+     * $client->setData(fopen('/path/to/large-file.bin', 'r'));
+     * $client->post('/upload', null);
+     * ```
+     * A stream body can't be combined with files added through methods addFile() and addData(): a \ValueError is thrown
+     * by whichever of these methods comes second, or when the request is sent.
+     *
+     * The signature of this method changed in Swoole 6.3.0:
+     *   - before: public function setData(string|array $data): bool
+     *   - now:    public function setData(string|array|resource $data, ?int $length = null): bool (no native type for $data)
+     *
+     * @param string|array|resource $data The request body. An array is sent as an urlencoded form (or as a
+     *                                    multipart/form-data form when files have been added). A stream resource is
+     *                                    supported since Swoole 6.3.0, as described above; any other type makes this
+     *                                    method throw a \TypeError.
+     * @param int|null $length How many bytes to read from the stream and send as the body (since Swoole 6.3.0). It can
+     *                         be given only when $data is a stream (a \ValueError is thrown otherwise), and must not be
+     *                         negative. When NULL (the default), everything from the current position of the stream to
+     *                         its end is sent; that works only for a seekable regular file, so for other streams (e.g.,
+     *                         a pipe) $length must be given.
+     * @return bool Return TRUE on success; return FALSE when a resource given isn't a PHP stream.
+     * @throws \TypeError When $data is neither a string, an array, nor a resource.
+     * @throws \ValueError When $length is negative or given for data that isn't a stream, when the stream given isn't
+     *                     readable, or when files have already been added through methods addFile() and addData().
      * @see \Swoole\Coroutine\Http\Client::$requestBody
      */
-    public function setData(string|array $data): bool
+    public function setData($data, ?int $length = null): bool
     {
     }
 
@@ -348,7 +420,8 @@ class Client
      * @param int $length Number of bytes to upload. Default is 0, meaning everything from the offset to the end of the
      *                    file.
      * @return bool Return TRUE on success; return FALSE when the file doesn't exist or is empty, or when the
-     *              offset/length given exceeds the size of the file.
+     *              offset/length given exceeds the size of the file. Since Swoole 6.3.0, a negative offset or length
+     *              makes this method emit a warning and return FALSE; before 6.3.0, it was treated as 0.
      * @see \Swoole\Coroutine\Http\Client::$uploadFiles
      * @see \Swoole\Coroutine\Http\Client::addData()
      */
@@ -465,7 +538,8 @@ class Client
      * @param int $offset Offset in bytes where writing starts in the file; the file is truncated first when 0 (the
      *                    default) is given. This option can be used to resume a partial download.
      * @return bool Return TRUE on success; return FALSE when the request fails — check properties $errCode, $errMsg,
-     *              and $statusCode for the reason.
+     *              and $statusCode for the reason. Since Swoole 6.3.0, a negative offset makes this method emit a
+     *              warning and return FALSE without sending the request.
      * @see \Swoole\Coroutine\Http\Client::$downloadFile
      * @see \Swoole\Coroutine\Http\Client::$downloadOffset
      */
@@ -584,8 +658,8 @@ class Client
      *                   marking the frame as the final fragment of a message.
      * @return bool Return TRUE on success; return FALSE when failed, e.g., when the connection has not been upgraded
      *              to the WebSocket protocol, when sending fails, or (since Swoole 6.2.4) when a control frame (close,
-     *              ping, or pong) isn't marked final or carries more than 125 bytes of payload, which the WebSocket
-     *              protocol forbids.
+     *              ping, or pong) carries more than 125 bytes of payload, which the WebSocket protocol forbids. A
+     *              control frame is always sent marked final, whatever $flags says.
      * @see \Swoole\Coroutine\Http\Client::upgrade()
      * @see \Swoole\WebSocket\Frame
      */
@@ -608,6 +682,14 @@ class Client
      * a close frame, and an incoming pong frame is simply skipped. To receive them yourself instead, turn on the
      * corresponding "open_websocket_ping_frame", "open_websocket_pong_frame", or "open_websocket_close_frame" setting
      * through method \Swoole\Coroutine\Http\Client::set().
+     *
+     * Since Swoole 6.2.7, a compressed WebSocket message that would grow larger than setting "package_max_length" once
+     * decompressed is rejected: FALSE is returned, with function swoole_last_error() reporting
+     * SWOOLE_ERROR_PROTOCOL_ERROR and a warning written to Swoole's log. The connection stays open.
+     *
+     * Since Swoole 6.3.0, a WebSocket message sent in several frames whose combined size is larger than setting
+     * "package_max_length" is rejected too: FALSE is returned, with function swoole_last_error() reporting
+     * SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE. The connection stays open in this case as well.
      *
      * The return type of this method changed in Swoole 6.1.0:
      *   - before: public function recv(float $timeout = 0): Frame|bool
@@ -661,7 +743,11 @@ class Client
      *
      * @param int $code Close status code telling the server why the connection is being closed. Swoole defines the
      *                  status codes of the WebSocket protocol as SWOOLE_WEBSOCKET_CLOSE_* constants.
-     * @param string $reason A short, human-readable explanation of why the connection is being closed.
+     * @param string $reason A short, human-readable explanation of why the connection is being closed. It must not
+     *                       exceed 123 bytes (125 bytes before Swoole 6.3.0, which let the close frame go beyond the
+     *                       125-byte payload limit the WebSocket protocol sets for control frames, since the 2-byte
+     *                       status code counts too); a longer reason makes the method fail with a warning raised and
+     *                       FALSE returned.
      * @return bool Return TRUE when the close frame was sent successfully, or FALSE otherwise (e.g., the connection is
      *              not an established WebSocket connection).
      * @see \Swoole\Coroutine\Http\Client::close()

@@ -22,6 +22,11 @@ namespace Swoole\Http;
  * $response->cookie($cookie);
  * ```
  *
+ * Since Swoole 6.3.0, using a Cookie object whose constructor never ran (e.g., an object of a child class that overrides
+ * __construct() without calling the parent constructor) is handled safely: the with*() methods and method toArray()
+ * throw an \Error ("Swoole\Http\Cookie is not initialized"), method toString() returns FALSE, and method reset() does
+ * nothing.
+ *
  * @not-serializable Objects of this class cannot be serialized.
  * @see \Swoole\Http\Response::cookie()
  * @see \Swoole\Http\Response::setCookie()
@@ -174,8 +179,9 @@ class Cookie
      *
      * @return string|false Return the serialized cookie string; return FALSE when serialization fails — because the
      *                      cookie has no name, an attribute (name, value, path, or domain) contains illegal
-     *                      characters, or the expiration year is greater than 9999 — in which case the object is also
-     *                      reset back to its default state.
+     *                      characters, or the expiration year is greater than 9999. Since Swoole 6.3.0, the object is
+     *                      left unchanged in that case, so it can be corrected and serialized again; before 6.3.0, it
+     *                      was also reset back to its default state.
      * @see \Swoole\Http\Cookie::reset()
      */
     public function toString(): string|false

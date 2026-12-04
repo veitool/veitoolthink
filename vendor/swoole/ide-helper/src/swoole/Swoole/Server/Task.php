@@ -15,6 +15,8 @@ namespace Swoole\Server;
  * Note that turning on option \Swoole\Constant::OPTION_EVENT_OBJECT turns on option
  * \Swoole\Constant::OPTION_TASK_OBJECT as well, so it makes the onTask callback receive a Task object too.
  *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @see \Swoole\Constant::OPTION_EVENT_OBJECT
  * @see \Swoole\Constant::OPTION_TASK_OBJECT
  * @see \Swoole\Constant::OPTION_TASK_ENABLE_COROUTINE
@@ -101,8 +103,12 @@ final class Task
      * Data that was serialized while being packed is unserialized again, and data stored in a temporary file is read
      * back from that file.
      *
+     * Since Swoole 6.3.0, the given string is checked before it is unpacked: a string that is too short to be packed
+     * task data, or whose size doesn't match the size recorded in it, makes this method emit a warning ("invalid task
+     * package") and return false.
+     *
      * @param string $data The packed task data, as returned by method \Swoole\Server\Task::pack().
-     * @return mixed The unpacked data. Returns false if the data can't be unpacked.
+     * @return mixed The unpacked data. Returns false if the data isn't valid packed task data or can't be unpacked.
      * @see \Swoole\Server\Task::pack()
      * @since 5.0.1
      */

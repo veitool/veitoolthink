@@ -9,13 +9,13 @@ declare(strict_types=1);
  * source code (it kept reporting 60103, the value from Swoole 6.1.3), and Swoole 6.1.5 corrected it straight to
  * 60105. Keep this in mind when comparing against SWOOLE_VERSION_ID to detect Swoole 6.1.4.
  *
- * @see https://github.com/swoole/swoole-src/blob/v6.2.5/include/swoole_version.h#L26
+ * @see https://github.com/swoole/swoole-src/blob/v6.3.0/include/swoole_version.h#L26
  */
-define('SWOOLE_VERSION', '6.2.5');
-define('SWOOLE_VERSION_ID', 60205);
+define('SWOOLE_VERSION', '6.3.0');
+define('SWOOLE_VERSION_ID', 60300);
 define('SWOOLE_MAJOR_VERSION', 6);
-define('SWOOLE_MINOR_VERSION', 2);
-define('SWOOLE_RELEASE_VERSION', 5);
+define('SWOOLE_MINOR_VERSION', 3);
+define('SWOOLE_RELEASE_VERSION', 0);
 define('SWOOLE_EXTRA_VERSION', '');
 
 /*
@@ -33,6 +33,11 @@ define('SWOOLE_DEBUG', false);
  *     so HTTP requests/responses can be compressed and decompressed.
  *   - SWOOLE_HAVE_ZLIB: the zlib library (for gzip/deflate compression) is built in.
  *   - SWOOLE_HAVE_BROTLI: the brotli library (for Brotli compression) is built in.
+ *
+ * zlib is picked up whenever it is found at build time. Brotli is picked up the same way, unless Swoole is installed
+ * with the "--disable-brotli" configuration option; the "--enable-brotli" option makes it required instead, and the
+ * "--with-brotli-dir" option points the build at a specific installation of it. Zstandard (zstd) compression is built
+ * in only when Swoole is installed with the "--enable-zstd" option; there is no constant telling whether it is.
  */
 #ifdef SW_HAVE_COMPRESSION
 define('SWOOLE_HAVE_COMPRESSION', true);
@@ -155,7 +160,7 @@ define('SWOOLE_STRERROR_SWOOLE', 9);
  * @see swoole_last_error()
  * @see swoole_strerror()
  * @see SWOOLE_STRERROR_SWOOLE
- * @see https://github.com/swoole/swoole-src/blob/v6.2.5/include/swoole_error.h#L23
+ * @see https://github.com/swoole/swoole-src/blob/v6.3.0/include/swoole_error.h#L23
  */
 // Common errors.
 define('SWOOLE_ERROR_MALLOC_FAIL', 501);
@@ -313,7 +318,19 @@ define('SWOOLE_ERROR_CO_TIMEDOUT', 10018);
  */
 define('SWOOLE_ERROR_CO_SOCKET_CLOSE_WAIT', 10019);
 
-// Trace log types (server related).
+/*
+ * Trace log types. They are bit flags, to be combined and passed through setting "trace_flags" (e.g., of method
+ * \Swoole\Server::set()), together with setting "log_level" set to SWOOLE_LOG_TRACE, to choose which parts of Swoole
+ * write trace messages to the log.
+ *
+ * Trace messages exist only when Swoole is installed with the "--enable-trace-log" configuration option, or with the
+ * "--enable-debug-log" option, which turns trace logging on as well. In other builds, these constants are still
+ * defined, but setting them has no visible effect.
+ *
+ * Trace log types (server related) come first.
+ *
+ * @see SWOOLE_LOG_TRACE
+ */
 define('SWOOLE_TRACE_SERVER', 2); // 2^1
 define('SWOOLE_TRACE_CLIENT', 4); // 2^2
 define('SWOOLE_TRACE_BUFFER', 8); // 2^3
@@ -359,9 +376,9 @@ define('SWOOLE_TRACE_CO_SQLITE', 34359738368); // 2^35; @since 5.1.2
 define('SWOOLE_TRACE_CO_FIREBIRD', 68719476736); // 2^36; @since 6.2.0
 /*
  * Trace log type for the coroutine-friendly copy of the ssh2 extension that Swoole compiles in when installed with
- * the "--with-swoole-ssh2" configuration option. The constant itself is defined in every build. As of Swoole 6.2.5,
- * however, no Swoole code emits trace logs of this type yet, not even in a build with that option, so enabling it
- * through setting "trace_flags" has no visible effect.
+ * the "--with-swoole-ssh2" configuration option. The constant itself is defined in every build. Since Swoole 6.2.0,
+ * when it was added, however, no Swoole code emits trace logs of this type yet, not even in a build with that option,
+ * so enabling it through setting "trace_flags" has no visible effect.
  *
  * @since 6.2.0
  */
@@ -377,7 +394,18 @@ define('SWOOLE_TRACE_CO_SSH2', 137438953472); // 2^37
 define('SWOOLE_TRACE_THREAD', 1099511627776); // 2^40
 define('SWOOLE_TRACE_ALL', 9223372036854775807); // 2^63 - 1
 
-// Log levels.
+/*
+ * Log levels, for setting "log_level" (e.g., of method \Swoole\Server::set()). Messages below the level set are not
+ * written to the log.
+ *
+ * Swoole writes debug messages (level SWOOLE_LOG_DEBUG) only when it is installed with the "--enable-debug-log"
+ * configuration option, and trace messages (level SWOOLE_LOG_TRACE) only when it is installed with the
+ * "--enable-trace-log" or "--enable-debug-log" option; see the SWOOLE_TRACE_* constants for choosing which trace
+ * messages to write.
+ *
+ * @see SWOOLE_DEBUG
+ * @see SWOOLE_TRACE_ALL
+ */
 define('SWOOLE_LOG_DEBUG', 0);
 define('SWOOLE_LOG_TRACE', 1);
 define('SWOOLE_LOG_INFO', 2);
@@ -395,6 +423,9 @@ define('SWOOLE_LOG_ROTATION_EVERY_MINUTE', 4);
 
 /*
  * Constants in this section are IPC modes.
+ *
+ * Constants SWOOLE_IPC_UNIXSOCK and SWOOLE_IPC_MSGQUEUE are not defined in native Windows builds of Swoole, which
+ * Swoole supports since 6.3.0.
  */
 define('SWOOLE_IPC_NONE', 0);
 define('SWOOLE_IPC_UNIXSOCK', 1); // IPC socket (aka Unix domain socket).
@@ -421,8 +452,11 @@ define('SWOOLE_IPC_SOCKET', 3); // Network socket.
  *
  * The two message-queue-based modes (2 and 3) cannot be used together with server setting "task_enable_coroutine".
  * Also, since Swoole 6.1.3, using either of them on a system where System V message queues are not available (e.g.,
- * when Swoole was built on a platform without that feature) makes method \Swoole\Server::set() raise a fatal error,
- * instead of failing later at runtime.
+ * when Swoole was built on a platform without that feature) makes method \Swoole\Server::set() fail right away
+ * (since Swoole 6.3.0, by throwing a \Swoole\Exception; before 6.3.0, by raising a fatal error), instead of
+ * failing later at runtime.
+ *
+ * These constants are not defined in native Windows builds of Swoole, which Swoole supports since 6.3.0.
  *
  * @see SWOOLE_IPC_MSGQUEUE
  * @see \Swoole\Server::set()
@@ -465,6 +499,9 @@ define('SWOOLE_IOURING_SQPOLL', 2); // Mirrors the kernel's IORING_SETUP_SQPOLL 
 /*
  * Types of supported locks in Swoole.
  *
+ * These constants are not defined in native Windows builds of Swoole (supported since 6.3.0), where class \Swoole\Lock
+ * isn't available either.
+ *
  * @see \Swoole\Lock
  */
 #ifdef HAVE_RWLOCK
@@ -485,6 +522,9 @@ define('SWOOLE_SPINLOCK', 5); # Supported only if the Spin Locks option is provi
  *
  * Note that values of these constants are not always the same in different operating systems. The values shown here
  * are for Linux only.
+ *
+ * Swoole never defines these constants in native Windows builds of Swoole (supported since 6.3.0), where class
+ * \Swoole\Process isn't available either.
  */
 // SIG_* constants. Please see your systems signal(7) man page for details of the default behavior of these signals.
 define('SIG_IGN', 1);
@@ -804,6 +844,9 @@ define('AI_NUMERICSERV', 1024); // The service must be given as a numeric port s
  *   - SWOOLE_MSGQUEUE_ORIENT: messages are labeled with the worker ID of the pushing process, and method
  *     \Swoole\Process::pop() only takes messages whose label matches the worker ID of the popping process.
  *
+ * These constants are not defined in native Windows builds of Swoole (supported since 6.3.0), where class
+ * \Swoole\Process isn't available either.
+ *
  * @see \Swoole\Process::useQueue()
  * @see \Swoole\Process::push()
  * @see \Swoole\Process::pop()
@@ -860,9 +903,36 @@ define('SWOOLE_CHANNEL_CANCELED', -3);
  * FALSE (before 6.2.4, it kept waiting, and a timeout was reported as 0 bytes written together with a "Send of N
  * bytes failed" notice). A read that times out fails as well, with fread() returning FALSE instead of an empty
  * string as before 6.2.4. In neither case is the stream marked as having reached its end.
+ *
+ * Since Swoole 6.3.0, the "blocked" entry of the array returned by function stream_get_meta_data() on such a stream
+ * tells whether the stream is in blocking mode (see function stream_set_blocking()); before 6.3.0, it was always TRUE.
+ *
+ * Since Swoole 6.2.7, a failed write on such a stream skips the "Send of N bytes failed" notice when the stream asks
+ * for errors to be suppressed, like PHP's own sockets do. This matters mostly for MySQL connections made through
+ * mysqlnd (PDO MySQL or mysqli), which report a lost connection themselves: a query on a connection the server has
+ * dropped now fails with just the usual "MySQL server has gone away" error (code 2006), without a notice before it.
+ *
+ * Since Swoole 6.2.7, the "peer_fingerprint" SSL context option is honored on hooked encrypted streams (ssl:// and
+ * tls:// streams, and hooked TCP streams switched to encryption with function stream_socket_enable_crypto()), as it is
+ * on PHP's own SSL streams: when the server certificate doesn't match the fingerprint given (an MD5 or SHA-1 hash as a
+ * string, or an array mapping hash algorithm names to fingerprints), opening the connection or enabling encryption
+ * fails, with a "peer_fingerprint match failure" warning. Before, the option was ignored.
+ *
+ * Since Swoole 6.3.0, hooked encrypted client streams (the same ones as above) verify the server certificate and host
+ * name by default, as PHP's own SSL streams do: unless SSL context options "verify_peer" and "verify_peer_name" are
+ * set to FALSE, the connection fails when the server certificate isn't signed by a trusted certificate authority
+ * (e.g., a self-signed certificate, unless option "allow_self_signed" is TRUE), or isn't issued for the host name
+ * connected to (or for the name given in option "peer_name"). When the context gives no "cafile" or "capath" option,
+ * the "openssl.cafile" and "openssl.capath" php.ini settings are used. Before Swoole 6.3.0, the certificate was
+ * verified only when option "verify_peer" was set to TRUE explicitly; option "verify_peer_name" was ignored, and the
+ * host name was checked only when option "peer_name" was given as well.
+ *
+ * @see https://www.php.net/manual/en/context.ssl.php PHP manual: SSL context options
  */
 define('SWOOLE_HOOK_TCP', 2); // 2^1
 define('SWOOLE_HOOK_UDP', 4); // 2^2
+// Runtime hook flags SWOOLE_HOOK_UNIX and SWOOLE_HOOK_UDG (for Unix domain sockets) are not defined in native Windows
+// builds of Swoole, which Swoole supports since 6.3.0.
 define('SWOOLE_HOOK_UNIX', 8); // 2^3
 define('SWOOLE_HOOK_UDG', 16); // 2^4
 define('SWOOLE_HOOK_SSL', 32); // 2^5
@@ -1031,9 +1101,18 @@ define('SWOOLE_HOOK_SOCKETS', 16384); // 2^14
  * A read or write only yields the current coroutine when the underlying file descriptor is pollable (a pipe, a
  * socket, or a character device such as a terminal); on a regular file it falls back to a blocking read or write.
  *
+ * Since Swoole 6.3.0, this flag also covers standard streams backed by a socket: STDIN, STDOUT, STDERR, and the
+ * php://stdin, php://stdout, php://stderr, and php://fd/N streams, when the file descriptor behind them is a socket
+ * (e.g., when a process manager connected the standard input and output of the process to a socket). PHP handles such
+ * streams as socket streams rather than standard I/O streams, so this flag didn't affect them before 6.3.0. Reads and
+ * writes on them yield the current coroutine only when made inside a coroutine and while the timeout of the stream
+ * (see function stream_set_timeout()) isn't zero; otherwise, PHP's own blocking operations are used.
+ *
  * This flag is separate from SWOOLE_HOOK_FILE and does not overlap with it: SWOOLE_HOOK_FILE replaces the wrapper
  * used to reach files on the file system, while SWOOLE_HOOK_STDIO replaces the operations used on streams that PHP
  * itself opens from a file descriptor. Either flag can be enabled without the other.
+ *
+ * In native Windows builds of Swoole (supported since 6.3.0), this flag is defined but has no effect.
  *
  * @see SWOOLE_HOOK_FILE
  */
@@ -1041,6 +1120,9 @@ define('SWOOLE_HOOK_STDIO', 32768); // 2^15
 /*
  * Runtime hook flag SWOOLE_HOOK_PDO_PGSQL makes the PDO_PGSQL driver coroutine-friendly. This flag is available only
  * when Swoole is installed with option "--enable-swoole-pgsql" included.
+ *
+ * Native Windows builds of Swoole (supported since 6.3.0) accept this option, but don't compile Swoole's code
+ * for this hook, so don't count on this flag there.
  *
  * Since Swoole 6.2.5, with this hook enabled:
  *   - DSN option "connect_timeout" is honored when connecting from inside a coroutine; before 6.2.5, it was ignored
@@ -1061,12 +1143,18 @@ define('SWOOLE_HOOK_PDO_PGSQL', 65536); // 2^16
  * Runtime hook flag SWOOLE_HOOK_PDO_ODBC makes the PDO_ODBC driver coroutine-friendly. This flag is available only when
  * Swoole is installed with option "--with-swoole-odbc" included.
  *
+ * Native Windows builds of Swoole (supported since 6.3.0) accept this option (spelled "--enable-swoole-odbc" there),
+ * but don't compile Swoole's code for this hook, so don't count on this flag there.
+ *
  * @since 5.1.0
  */
 define('SWOOLE_HOOK_PDO_ODBC', 131072); // 2^17
 /*
  * Runtime hook flag SWOOLE_HOOK_PDO_ORACLE makes the PDO_OCI driver coroutine-friendly. This flag is available only
  * when Swoole is installed with option "--with-swoole-oracle" included.
+ *
+ * Native Windows builds of Swoole (supported since 6.3.0) accept this option, but don't compile Swoole's code
+ * for this hook, so don't count on this flag there.
  *
  * @since 5.1.0
  */
@@ -1075,12 +1163,18 @@ define('SWOOLE_HOOK_PDO_ORACLE', 262144); // 2^18
  * Runtime hook flag SWOOLE_HOOK_PDO_SQLITE makes the PDO_SQLITE driver coroutine-friendly. This flag is available only
  * when Swoole is installed with option "--enable-swoole-sqlite" included.
  *
+ * Native Windows builds of Swoole (supported since 6.3.0) accept this option, but don't compile Swoole's code
+ * for this hook, so don't count on this flag there.
+ *
  * @since 5.1.0
  */
 define('SWOOLE_HOOK_PDO_SQLITE', 524288); // 2^19
 /*
  * Runtime hook flag SWOOLE_HOOK_PDO_FIREBIRD makes the PDO_FIREBIRD driver coroutine-friendly. This flag is available
  * only when Swoole is installed with option "--with-swoole-firebird" included.
+ *
+ * Native Windows builds of Swoole (supported since 6.3.0) accept this option, but don't compile Swoole's code
+ * for this hook, so don't count on this flag there.
  *
  * @since 6.2.0
  */
@@ -1177,6 +1271,9 @@ define('TCP_INFO', 11); // @since 6.0.0
 
 /*
  * Constants in this section are used in Swoole servers.
+ *
+ * None of them (from SWOOLE_BASE to SWOOLE_WORKER_EXIT) is defined in native Windows builds of Swoole (supported since
+ * 6.3.0), where class \Swoole\Server isn't available either.
  */
 
 // Server modes. For details, please check documentation on property \Swoole\Server::$mode.
@@ -1385,7 +1482,7 @@ define('SWOOLE_TIMER_MAX_SEC', (float) SWOOLE_TIMER_MAX_MS / 1000);
 define('SWOOLE_SSL', 512); // 2^9
 /*
  * SSL/TLS method constants. Each one names an OpenSSL connection method (a protocol version, optionally restricted to
- * the client or server side). As of Swoole 6.2.5, these constants are still defined but not read by any Swoole
+ * the client or server side). Since Swoole 4.5.4, these constants are still defined but not read by any Swoole
  * setting or method; to restrict which protocol versions are allowed, use the SWOOLE_SSL_* constants below with
  * setting "ssl_protocols" instead.
  *

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Swoole\Http;
 
 use Swoole\Coroutine\Socket;
+use Swoole\SendFile;
 use Swoole\WebSocket\Frame;
 
 /**
@@ -394,7 +395,11 @@ class Response
      *
      * @param int $code Close status code telling the client why the connection is being closed. Swoole defines the
      *                  status codes of the WebSocket protocol as SWOOLE_WEBSOCKET_CLOSE_* constants.
-     * @param string $reason A short, human-readable explanation of why the connection is being closed.
+     * @param string $reason A short, human-readable explanation of why the connection is being closed. It must not
+     *                       exceed 123 bytes (125 bytes before Swoole 6.3.0, which let the close frame go beyond the
+     *                       125-byte payload limit the WebSocket protocol sets for control frames, since the 2-byte
+     *                       status code counts too); a longer reason makes the method fail with a warning raised and
+     *                       FALSE returned.
      * @return bool Return TRUE on success, or FALSE when failed (e.g., the connection is not a WebSocket connection,
      *              or the close frame could not be sent).
      * @see \Swoole\Http\Response::close()
@@ -488,19 +493,40 @@ class Response
      * way to serve files of any size. Header "Content-Type" is set based on the file extension automatically, unless
      * it has been set explicitly. This method can't be used after method Response::write(); use one or the other.
      *
-     * @param string $filename Path to the file to send. It must be a regular file, and must not be empty.
+     * The signature of this method changed in Swoole 6.3.0:
+     *   - before: public function sendfile(string $filename, int $offset = 0, int $length = 0): bool
+     *   - now:    public function sendfile(SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
+     *
+     * Since Swoole 6.3.0, the file can also be described by a \Swoole\SendFile object, passed in place of the file
+     * name; in that case, no argument may follow it (a \ValueError is thrown otherwise), and the offset, the length,
+     * and whether to delete the file are taken from the properties of the object, e.g.,
+     * ```php
+     * $file = new Swoole\SendFile('/tmp/report-1234.csv');
+     * $file->deleteAfterSend = true;
+     * $response->sendfile($file);
+     * ```
+     *
+     * @param SendFile|string $filename Path to the file to send, or (since Swoole 6.3.0) a \Swoole\SendFile object
+     *                                  describing it. It must be a regular file, and the path must not be empty. A path
+     *                                  containing null bytes makes this method throw a \ValueError.
      * @param int $offset Offset in bytes from the beginning of the file where the data to send starts. Default is 0
      *                    (from the beginning of the file).
      * @param int $length Number of bytes to send. Default is 0, meaning everything from the offset to the end of the
      *                    file.
+     * @param bool $delete_file Whether to delete the file once Swoole is done with it, i.e., once it has been sent, or
+     *                          once the connection has gone away before then (since Swoole 6.3.0). When this method
+     *                          fails before sending anything (e.g., the file is not a regular file), the file is left
+     *                          untouched.
      * @return bool Return TRUE on success; return FALSE when failed, e.g., when the file doesn't exist or is not a
      *              regular file, when the offset/length given exceeds the size of the file, when chunked transfer
-     *              encoding is in use (method Response::write() has been called), or when the response has been
-     *              finished or detached.
+     *              encoding is in use (method Response::write() has been called), when the response has been
+     *              finished or detached, or (since Swoole 6.3.0, with a warning) when the offset or the length given
+     *              is negative.
      * @see \Swoole\Http\Response::end()
      * @see \Swoole\Http\Response::write()
+     * @see \Swoole\SendFile
      */
-    public function sendfile(string $filename, int $offset = 0, int $length = 0): bool
+    public function sendfile(SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
     {
     }
 
@@ -563,6 +589,9 @@ class Response
      *                reference an established connection of that server; it is ignored when a
      *                \Swoole\Coroutine\Socket object is given, since the file descriptor is read from the socket.
      * @return Response|false The HTTP response object created, or false on failure.
+     * @throws \Swoole\Exception Since Swoole 6.3.0, when the \Swoole\Http\Request object given has no HTTP context
+     *                           attached (e.g., it was created with the "new" operator instead of by Swoole), or when
+     *                           only a session ID is given while no server is running in the current process.
      * @see \Swoole\Http\Response::detach()
      * @see \Swoole\Server::send()
      */
@@ -598,8 +627,8 @@ class Response
      * @param int $flags A bitmask of the SWOOLE_WEBSOCKET_FLAG_* constants. It defaults to SWOOLE_WEBSOCKET_FLAG_FIN,
      *                   marking the frame as the final fragment of a message.
      * @return bool Return TRUE on success, or FALSE when failed (e.g., since Swoole 6.2.4, when a control frame
-     *              (close, ping, or pong) isn't marked final or carries more than 125 bytes of payload, which the
-     *              WebSocket protocol forbids).
+     *              (close, ping, or pong) carries more than 125 bytes of payload, which the WebSocket protocol
+     *              forbids). A control frame is always sent marked final, whatever $flags says.
      * @see \Swoole\Http\Response::upgrade()
      * @see \Swoole\WebSocket\Frame
      * @since 4.4.0
@@ -613,6 +642,14 @@ class Response
      *
      * Like method Response::push(), this method works only when the connection has been upgraded to the WebSocket
      * protocol using method Response::upgrade().
+     *
+     * Since Swoole 6.2.7, a compressed message that would grow larger than setting "package_max_length" once
+     * decompressed is rejected: FALSE is returned, with function swoole_last_error() reporting
+     * SWOOLE_ERROR_PROTOCOL_ERROR and a warning written to Swoole's log.
+     *
+     * Since Swoole 6.3.0, a message sent in several frames whose combined size is larger than setting
+     * "package_max_length" is rejected too: FALSE is returned, with function swoole_last_error() reporting
+     * SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE.
      *
      * @param float $timeout Timeout in seconds. -1 means never timeout; 0 means to use the default value of option "socket_read_timeout".
      * @return Frame|string|false
@@ -639,6 +676,41 @@ class Response
      * @see \Swoole\Http\Response::disconnect()
      */
     public function close(): bool
+    {
+    }
+
+    /**
+     * Internal helper that sends a static file (one matched by server option "document_root") over an HTTP/2
+     * connection of a \Swoole\Http\Server. It's called by Swoole itself; it isn't meant to be called from PHP code.
+     *
+     * @param Request $request The request asking for the static file.
+     * @since 6.3.0
+     */
+    private function sendStaticFile(Request $request): void
+    {
+    }
+
+    /**
+     * Internal helper that sends the response body given over an HTTP/2 connection and finishes the response. It's
+     * called by Swoole itself (e.g., from method end()); it isn't meant to be called from PHP code.
+     *
+     * @param string $content The response body to send.
+     * @since 6.3.0
+     */
+    private function sendHttp2Response(string $content): void
+    {
+    }
+
+    /**
+     * Internal helper that sends a file (or part of it) as the response body over an HTTP/2 connection. It's called by
+     * Swoole itself (e.g., from method sendfile()); it isn't meant to be called from PHP code.
+     *
+     * @param string $file Path of the file to send.
+     * @param int $offset Offset in bytes from the beginning of the file where the data to send starts.
+     * @param int $length Number of bytes to send.
+     * @since 6.3.0
+     */
+    private function sendHttp2File(string $file, int $offset, int $length): void
     {
     }
 }

@@ -140,11 +140,19 @@ class Client
      * Set options of the client, e.g., protocol-framing settings like "open_eof_check" or "open_length_check", or
      * SSL options like "ssl_cert_file".
      *
-     * The settings are merged into any settings passed to previous calls of this method.
+     * The settings are merged into any settings passed to previous calls of this method. Before the client connects,
+     * they are only stored, and get applied (and checked) when method connect() is called; once connected, they are
+     * applied to the connection right away.
      *
-     * @param array $settings Client settings.
-     * @return bool TRUE if succeeds; otherwise FALSE (e.g., when an empty array is given, or when applying the
-     *              settings to an already-created socket fails).
+     * Since Swoole 6.3.0, an invalid setting (e.g., an SSL certificate file that doesn't exist, or an empty
+     * "package_eof") makes this method, or method connect() when the settings are applied there, throw a
+     * \Swoole\Exception, and the settings given aren't merged into property $setting. Before 6.3.0, such a setting
+     * either raised a warning (with FALSE returned) or a fatal error (E_ERROR), and the settings were merged anyway.
+     *
+     * @param array $settings Client settings. Since Swoole 6.3.0, an empty array is accepted (it changes nothing);
+     *                        before 6.3.0, it made the method return FALSE.
+     * @return bool Always TRUE since Swoole 6.3.0 (an invalid setting throws instead, as described above).
+     * @throws \Swoole\Exception When a setting is invalid (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\Client::$setting
      */
     public function set(array $settings): bool
@@ -157,6 +165,8 @@ class Client
      * @param string $host Server host name or IP address (or socket path for Unix domain sockets). Host names are
      *                     resolved automatically.
      * @param int $port Server port. Not needed for Unix domain sockets.
+     *                  For a TCP client, a port outside the range 1 to 65535 makes this method emit a warning
+     *                  ("The port is invalid") and return FALSE.
      * @param float $timeout Timeout in seconds. It applies to the connection attempt itself, and is then used as
      *                       the default read/write timeout of the connection. A value of 0 means keeping the
      *                       timeout already in effect: the one set through method set() (options "timeout",
@@ -196,7 +206,8 @@ class Client
      * Unlike recv(), this method doesn't suspend the current coroutine: it returns immediately with whatever data
      * is already available. A later recv() call still returns the same data.
      *
-     * @param int $length Maximum number of bytes to peek at.
+     * @param int $length Maximum number of bytes to peek at. Since Swoole 6.3.0, it must be greater than 0; otherwise
+     *                    a warning is emitted and FALSE is returned.
      * @return string|false The data currently available (up to $length bytes; possibly an empty string when the
      *                      peer has closed the connection) on success; otherwise FALSE, with properties $errCode
      *                      and $errMsg updated accordingly (e.g., EAGAIN when nothing is available to peek at yet).
@@ -226,7 +237,8 @@ class Client
      *
      * @param string $filename Path of the file to send. It cannot be empty.
      * @param int $offset Offset in bytes from where to start reading the file. Default: 0 (the beginning of the file).
-     * @param int $length Number of bytes to send. Default: 0 (until the end of the file).
+     * @param int $length Number of bytes to send. Default: 0 (until the end of the file). Since Swoole 6.3.0, a
+     *                    negative offset or length makes this method emit a warning and return FALSE.
      * @return bool TRUE if the whole file (or requested portion) is sent; otherwise FALSE, with properties $errCode
      *              and $errMsg updated accordingly.
      */
@@ -356,14 +368,17 @@ class Client
      *
      * The returned object refers to the same underlying connection as the client itself.
      *
-     * Swoole itself declares the return type as \Swoole\Coroutine\Socket|false (that's what reflection reports), but
-     * the method never returns FALSE: it returns NULL when there is no socket, so the stub declares it as ?Socket.
+     * Since Swoole 6.3.0, FALSE is returned when the client has no socket. Before Swoole 6.3.0, NULL was returned in
+     * that case instead, even though Swoole declared the return type as \Swoole\Coroutine\Socket|false.
      *
-     * @return Socket|null The underlying socket object, or NULL if the client has no socket yet (before the first
-     *                     connect() call, or after the connection has been closed).
+     * Note: this stub used to declare the signature as "exportSocket(): ?Socket"; it is now declared as
+     * "exportSocket(): Socket|false", matching what the Swoole extension returns since Swoole 6.3.0.
+     *
+     * @return Socket|false The underlying socket object, or FALSE if the client has no socket yet (before the first
+     *                      connect() call, or after the connection has been closed).
      * @see \Swoole\Coroutine\Socket
      */
-    public function exportSocket(): ?Socket
+    public function exportSocket(): Socket|false
     {
     }
 }

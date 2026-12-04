@@ -11,6 +11,8 @@ use Swoole\Process;
  * created and started) forks the given number of worker processes, replaces them with new ones when they quit, and,
  * depending on the IPC mode chosen, dispatches messages to them.
  *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @not-serializable Objects of this class cannot be serialized.
  */
 class Pool
@@ -146,8 +148,8 @@ class Pool
      *     otherwise, method \Swoole\Process\Pool::start() fails with a warning logged.
      *   - \Swoole\Constant::OPTION_MAX_PACKAGE_SIZE (int): Maximum size of a message a worker process can receive, in
      *     bytes. Default to 2097152 (2 MB). In IPC mode SWOOLE_IPC_SOCKET, a connection sending a larger package is
-     *     closed. Since Swoole 6.2.5, a value below 1 is raised to 1 and a value above 4294967295 is lowered to
-     *     4294967295, and in IPC mode SWOOLE_IPC_MSGQUEUE the option is ignored altogether, since a message queue has
+     *     closed. Since Swoole 6.2.5, a value below 1 is raised to 1 (since Swoole 6.3.0, that applies to 0 only, as
+     *     a negative value throws, see below) and a value above 4294967295 is lowered to 4294967295, and in IPC mode SWOOLE_IPC_MSGQUEUE the option is ignored altogether, since a message queue has
      *     its own fixed limit of 65536 bytes per message; before 6.2.5, the value was stored unchecked, and for a
      *     message queue pool it was accepted although the queue's own limit applied regardless.
      *   - \Swoole\Constant::OPTION_MAX_WAIT_TIME (int): Number of seconds the master process waits for a worker
@@ -156,7 +158,12 @@ class Pool
      *     of seconds with a SIGKILL signal. When 0 is set, worker processes are never force killed. Added in Swoole
      *     6.0.1.
      *
+     * Since Swoole 6.3.0, an invalid setting (e.g., a negative \Swoole\Constant::OPTION_MAX_PACKAGE_SIZE, or a size
+     * string that can't be parsed) makes this method throw a \Swoole\Exception; before 6.3.0, it raised a warning (or,
+     * for a size string that can't be parsed, a fatal error) instead.
+     *
      * @param array $settings Runtime options, as described above.
+     * @throws \Swoole\Exception When a setting is invalid (since Swoole 6.3.0).
      * @see \Swoole\Constant::OPTION_ENABLE_COROUTINE
      * @see \Swoole\Constant::OPTION_ENABLE_MESSAGE_BUS
      * @see \Swoole\Constant::OPTION_MAX_PACKAGE_SIZE
@@ -191,7 +198,8 @@ class Pool
      * @param string $name Event name.
      * @param callable $callback The callback function to be called when the event $name is triggered.
      * @return bool Returns true on success. It returns false, with an E_WARNING level error thrown out, when the pool
-     *              has been started already, or when an unknown event name is given.
+     *              has been started already, when an unknown event name is given, or (since Swoole 6.3.0) when the
+     *              callback given isn't callable, in which case the callback registered before is kept.
      * @see \Swoole\Constant::EVENT_START
      * @see \Swoole\Constant::EVENT_SHUTDOWN
      * @see \Swoole\Constant::EVENT_WORKER_START
@@ -216,6 +224,9 @@ class Pool
      * Worker processes are created when method \Swoole\Process\Pool::start() is called successfully. Thus, this method
      * should only be called after method \Swoole\Process\Pool::start() has been called, and it should be called in the
      * callback functions of worker processes, e.g., onWorkerStart.
+     *
+     * Since Swoole 6.3.0, property $id of the returned object holds the ID of the requested worker process. Before
+     * 6.3.0, it held the ID of the calling worker process instead, even when another worker process was requested.
      *
      * @param int $work_id ID of the work process to get.
      *                     - It should be greater than or equal to 0 and less than the number of worker processes in the pool.
@@ -283,8 +294,9 @@ class Pool
      * @param int $dst_worker_id ID of the worker process to deliver the message to, ranging from 0 to the number of
      *                           worker processes minus 1.
      * @return bool Returns true on success. It returns false, with an E_WARNING level error thrown out, when the pool
-     *              hasn't been started yet or when the IPC mode of the pool is not SWOOLE_IPC_UNIXSOCK; it also
-     *              returns false when the message fails to be sent.
+     *              hasn't been started yet, when the IPC mode of the pool is not SWOOLE_IPC_UNIXSOCK, or (since
+     *              Swoole 6.3.0) when $dst_worker_id isn't the ID of a worker process of the pool; it also returns
+     *              false when the message fails to be sent.
      * @see \Swoole\Process\Pool::on()
      * @see \Swoole\Process\Pool::set()
      * @since 5.0.3
@@ -333,6 +345,14 @@ class Pool
      * \Swoole\Process\Pool::shutdown(), or by a SIGTERM signal sent to the master process); worker processes that
      * quit are replaced with new ones automatically in the meantime. The registered callback functions are executed
      * in the master process ("onStart"/"onShutdown") and in the worker processes (the rest) accordingly.
+     *
+     * Since Swoole 6.3.0, calling exit() in a callback that runs outside a coroutine ends the process it's called in,
+     * as exit() does elsewhere, and runs that process's shutdown functions first. In the master process (e.g., in the
+     * "onStart" callback or in a timer set up there), the pool stops without starting any more worker processes, the
+     * "onShutdown" callback isn't called, and this method doesn't return. In a worker process, the "onWorkerStop"
+     * callback isn't called, and the pool starts a new worker process in its place. Before 6.3.0, such an exit() ended
+     * only that callback, and the process carried on as if the callback had returned. Inside a coroutine, exit()
+     * throws a \Swoole\ExitException instead.
      *
      * @return false|null Returns null in the master process after the pool has been shut down. It returns false, with
      *                    an E_WARNING or E_ERROR level error thrown out, when the pool has been started already, when

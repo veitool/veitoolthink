@@ -66,7 +66,8 @@ class Socket
      * written by application code.
      *
      * This property exists only when Swoole is built with support for PHP's sockets extension (i.e., the sockets
-     * extension is available and Swoole is compiled with the "--enable-sockets" configuration option).
+     * extension is available and Swoole is compiled with the "--enable-sockets" configuration option, or with
+     * "--enable-php-sockets" in a native Windows build, which Swoole supports since 6.3.0).
      *
      * @since 5.1.0
      */
@@ -77,7 +78,8 @@ class Socket
      * written by application code.
      *
      * This property exists only when Swoole is built with support for PHP's sockets extension (i.e., the sockets
-     * extension is available and Swoole is compiled with the "--enable-sockets" configuration option).
+     * extension is available and Swoole is compiled with the "--enable-sockets" configuration option, or with
+     * "--enable-php-sockets" in a native Windows build, which Swoole supports since 6.3.0).
      *
      * @since 5.1.0
      */
@@ -86,11 +88,14 @@ class Socket
     /**
      * Create a new socket.
      *
+     * The constructor can only be called once per object; calling it a second time throws an \Error.
+     *
      * @param int $domain Protocol family of the socket, e.g., AF_INET, AF_INET6, or AF_UNIX.
      * @param int $type Type of the socket, e.g., SOCK_STREAM or SOCK_DGRAM.
      * @param int $protocol Protocol used by the socket, e.g., IPPROTO_TCP or IPPROTO_UDP. The default value IPPROTO_IP
      *                      (which equals 0) picks the default protocol of the given domain and type automatically.
      * @throws Socket\Exception When the underlying socket can not be created.
+     * @throws \Error When the constructor is called more than once on the same object.
      */
     public function __construct(int $domain, int $type, int $protocol = IPPROTO_IP)
     {
@@ -180,18 +185,34 @@ class Socket
     }
 
     /**
-     * Peek at the data currently available on the socket, without removing it from the socket buffer.
+     * Peek at the data available on the socket, without removing it from the socket buffer.
      *
-     * The same data can still be received afterwards with one of the recv*() methods. This method returns immediately
-     * without waiting; use it only when there is a specific reason to inspect data ahead of receiving it.
+     * The same data can still be received afterwards with one of the recv*() methods. Use this method only when there
+     * is a specific reason to inspect data ahead of receiving it.
+     *
+     * Since Swoole 6.3.0, this method works like method recv() when no data is available yet: the calling coroutine
+     * yields until some data arrives or the timeout is exceeded, without blocking the process. To return immediately
+     * instead, pass flag MSG_DONTWAIT in $flags. Before 6.3.0, this method always returned immediately without
+     * waiting, failing when no data was available.
+     *
+     * The signature of this method changed in Swoole 6.3.0:
+     *   - before: public function peek(int $length = 65536): string|false
+     *   - now:    public function peek(int $length = 65536, float $timeout = 0, int $flags = 0): string|false
      *
      * @param int $length The maximum number of bytes to peek at.
-     * @return string|false Returns the data currently available (up to $length bytes; possibly an empty string when
-     *                      the peer has closed the connection) on success; otherwise FALSE, with properties $errCode
-     *                      and $errMsg updated accordingly.
+     * @param float $timeout The maximum time to wait for data (in seconds), since Swoole 6.3.0. If it's 0 (the
+     *                       default), the socket's own receive timeout applies (60 seconds unless changed); a negative
+     *                       value means waiting indefinitely.
+     * @param int $flags Flags passed to the underlying recv(2) system call along with MSG_PEEK, since Swoole 6.3.0,
+     *                   e.g., MSG_DONTWAIT to return immediately when no data is available. Default is 0.
+     * @return string|false Returns the data available (up to $length bytes; possibly an empty string when the peer has
+     *                      closed the connection) on success; otherwise FALSE, with properties $errCode and $errMsg
+     *                      updated accordingly.
+     * @see \Swoole\Coroutine\Socket::recv()
+     * @see https://man7.org/linux/man-pages/man2/recv.2.html
      * @since 4.5.0
      */
-    public function peek(int $length = 65536): string|false
+    public function peek(int $length = 65536, float $timeout = 0, int $flags = 0): string|false
     {
     }
 
@@ -325,7 +346,9 @@ class Socket
      * @param array $io_vector A list of positive integers, each being the number of bytes to read into the string at
      *                         the same position of the returned array. It can contain at most IOV_MAX (typically 1024)
      *                         elements. An exception of class \Swoole\Coroutine\Socket\Exception is thrown if any
-     *                         element is not an integer or is a negative integer.
+     *                         element is not an integer or is not greater than 0 (before Swoole 6.3.0, only a
+     *                         negative integer was rejected, and 0 was accepted), or (since Swoole 6.3.0) if the
+     *                         sizes add up to more than the largest supported total length.
      * @param float $timeout The maximum time to wait for data (in seconds). If it's 0 (the default), the socket's own
      *                       receive timeout applies (60 seconds unless changed); a negative value means waiting indefinitely.
      * @return array|false Returns a list of strings holding the data received on success (an empty array when the peer
@@ -349,7 +372,9 @@ class Socket
      * @param array $io_vector A list of positive integers, each being the number of bytes to read into the string at
      *                         the same position of the returned array. It can contain at most IOV_MAX (typically 1024)
      *                         elements. An exception of class \Swoole\Coroutine\Socket\Exception is thrown if any
-     *                         element is not an integer or is a negative integer.
+     *                         element is not an integer or is not greater than 0 (before Swoole 6.3.0, only a
+     *                         negative integer was rejected, and 0 was accepted), or (since Swoole 6.3.0) if the
+     *                         sizes add up to more than the largest supported total length.
      * @param float $timeout The maximum time to wait for data (in seconds). If it's 0 (the default), the socket's own
      *                       receive timeout applies (60 seconds unless changed); a negative value means waiting indefinitely.
      * @return array|false Returns a list of strings holding the data received on success (an empty array when the peer
@@ -411,6 +436,8 @@ class Socket
      *
      * The calling coroutine yields until the whole file (or the requested part of it) has been sent, without blocking
      * the process.
+     *
+     * Since Swoole 6.3.0, a negative offset or length makes this method emit a warning and return FALSE.
      *
      * @param string $file Path of the file to send. It can't be an empty string.
      * @param int $offset Offset (in bytes) in the file to start sending from. By default, sending starts from the
@@ -503,10 +530,14 @@ class Socket
      *
      * @param array $settings An array of protocol options, e.g., "open_length_check", "package_length_type",
      *                        "package_length_offset", "package_body_offset", "package_max_length", "open_eof_check",
-     *                        "package_eof", and "open_ssl". It can't be an empty array. Since Swoole 6.2.4, leaving
-     *                        "package_max_length" out keeps its current value; before 6.2.4, leaving it out reset it
-     *                        to the default of 2 MB on every call.
-     * @return bool Returns TRUE if succeeds; otherwise FALSE.
+     *                        "package_eof", and "open_ssl". Since Swoole 6.3.0, it can be an empty array (which
+     *                        changes nothing); before 6.3.0, an empty array made the method fail with FALSE
+     *                        returned. Since Swoole 6.2.4, leaving "package_max_length" out keeps its current value;
+     *                        before 6.2.4, leaving it out reset it to the default of 2 MB on every call.
+     * @return bool Returns TRUE if succeeds; otherwise FALSE. Since Swoole 6.3.0, an invalid setting (e.g., an empty
+     *              "package_eof", an unknown "package_length_type", or an SSL certificate file that doesn't exist)
+     *              throws a \Swoole\Exception instead; before 6.3.0, it raised a warning or a fatal error (E_ERROR).
+     * @throws \Swoole\Exception When a setting is invalid (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\Socket::recvPacket()
      * @since 4.4.0
      */
@@ -591,8 +622,19 @@ class Socket
      * through method \Swoole\Process::exportSocket(), on the other hand, is a duplicate of the process's pipe file
      * descriptor, so closing it does NOT close the pipe itself.
      *
-     * @return bool Returns TRUE if the socket was closed; FALSE if it was already closed (with property $errCode set
-     *              to EBADF).
+     * If other coroutines are waiting on the socket (e.g., blocked in a recv() or accept() call), their operations are
+     * canceled first (they fail and return FALSE). Since Swoole 6.2.6, the socket is then closed as soon as those
+     * coroutines have left it. Before, it was only marked for closing: any further operation on it failed, but it
+     * wasn't actually closed until the socket object itself was destroyed.
+     *
+     * Since Swoole 6.2.6, the underlying file descriptor is released as soon as the socket is closed: a listening
+     * socket frees its port right away (so it can be listened on again), and a socket bound to a Unix socket file
+     * removes that file. Before, the file descriptor was kept open until the socket object itself was destroyed.
+     *
+     * @return bool Returns TRUE, including when the socket was already closed. In native Windows builds of Swoole
+     *              (supported since 6.3.0), the method first waits for the canceled operations of other coroutines to
+     *              finish, and returns FALSE (with properties $errCode and $errMsg updated accordingly) in the rare
+     *              case that this wait fails, e.g., because the event loop is shutting down.
      * @see \Swoole\Coroutine\Client::exportSocket()
      * @see \Swoole\Process::exportSocket()
      */
@@ -640,9 +682,29 @@ class Socket
      * @param resource $stream A PHP stream resource that wraps a socket.
      * @return Socket|false Returns a new \Swoole\Coroutine\Socket object on success, or FALSE if the given stream
      *                      doesn't wrap a socket or its details can't be retrieved.
+     * @see \Swoole\Coroutine\Socket::export()
      * @since 5.0.0
      */
     public static function import($stream): Socket|false
+    {
+    }
+
+    /**
+     * Create a PHP stream out of a copy of this socket, e.g., to hand the connection over to code that works with PHP
+     * streams.
+     *
+     * The stream gets its own duplicate of the socket's underlying file descriptor (made with the dup(2) system call),
+     * so the socket object and the stream can be closed independently of each other; the connection stays open until
+     * both are closed. This is the counterpart of method import().
+     *
+     * @return resource|false A PHP stream resource wrapping a duplicate of the socket, or FALSE on failure (with a
+     *                        warning raised, and properties $errCode and $errMsg updated when duplicating the socket
+     *                        failed).
+     * @see \Swoole\Coroutine\Socket::import()
+     * @see https://man7.org/linux/man-pages/man2/dup.2.html
+     * @since 6.3.0
+     */
+    public function export()
     {
     }
 }

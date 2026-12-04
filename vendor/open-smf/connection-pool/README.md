@@ -224,3 +224,38 @@ $server->start();
 ## License
 
 [MIT](LICENSE)
+
+## Tests
+
+Install the development dependencies with `composer install`, then run `composer test`.
+The connection pool tests require the Swoole extension and run inside real coroutines;
+no database server is needed. Connector tests use test doubles for the Redis and
+Swoole database clients, and skip the corresponding test if that client class is
+provided by an installed extension. The SQLite PDO test requires `pdo_sqlite`.
+
+For the real MySQL concurrency test, provide a dedicated test instance and a
+user allowed to terminate its own connections. The script uses PDO MySQL and
+Swoole coroutine hooks and deliberately terminates one of its connections.
+
+```sh
+MYSQL_TEST_DSN='mysql:host=127.0.0.1;port=3306' \
+MYSQL_TEST_USER=test MYSQL_TEST_PASSWORD=secret \
+php tests/integration/mysql-concurrency.php
+```
+
+A pool accepts only connections borrowed from that pool, and each borrowed
+connection must be returned once. After `close()`, borrowing throws an exception;
+returning an outstanding connection disconnects it and returns `false`. The
+connection count includes connections being created and borrowed connections
+that have not yet been returned.
+
+Pool sizes must satisfy `0 <= minActive <= maxActive` and `maxActive >= 1`;
+time values must be finite, non-negative numbers. With `maxWaitTime` set to 0,
+borrowing throws immediately when all slots are in use. Set `minActive` explicitly
+when setting `maxActive` below its default of 20.
+
+Before reusing a PDO connection, the pool rolls back any open transaction.
+
+The PostgreSQL coroutine connector cannot currently detect stale connections,
+and PDO connection checks depend on the PDO driver. Test these connectors
+against the database and driver used by your application.

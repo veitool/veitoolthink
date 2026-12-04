@@ -27,7 +27,7 @@ class Response
 
     /**
      * HTTP/2 error code of the stream (one of the SWOOLE_HTTP2_ERROR_* constant values). The property is declared for
-     * backward compatibility but, as of Swoole 6.2.5, is never updated by Swoole; it always stays 0. When the server
+     * backward compatibility but, since Swoole 4.4.0, is never updated by Swoole; it always stays 0. When the server
      * terminates a stream with an RST_STREAM frame, the stream is discarded quietly and no response is handed back at
      * all.
      */
@@ -70,8 +70,24 @@ class Response
     public ?array $cookies = null;
 
     /**
+     * Trailer fields of the response: header fields the server sent after the response body, in a trailing HEADERS
+     * frame (e.g., the "grpc-status" field of a gRPC response), as an array of field names (lowercase) mapping to
+     * values. NULL when the response carries no trailer fields.
+     *
+     * Trailer fields are also added to property $headers, as before Swoole 6.3.0; this property lists them on their
+     * own.
+     *
+     * @see \Swoole\Http2\Response::$headers
+     * @since 6.3.0
+     */
+    public ?array $trailers = null;
+
+    /**
      * Response body. NULL when the response carries no body data (e.g., an individual piece of a streamed response
      * that only carries headers or trailers).
+     *
+     * When the server sends the body gzip-compressed (with a "content-encoding" response header starting with "gzip"),
+     * it's decompressed automatically, as long as Swoole was built with zlib (which the build detects on its own).
      */
     public ?string $data = null;
 }

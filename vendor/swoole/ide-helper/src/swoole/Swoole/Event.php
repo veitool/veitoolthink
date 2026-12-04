@@ -22,8 +22,9 @@ class Event
      * @param mixed $fd The descriptor to watch: an int file descriptor, a stream resource, or an object of class
      *                  \Swoole\Coroutine\Socket, \Swoole\Client, or \Swoole\Process (in which case the pipe of
      *                  the process is watched). When Swoole is compiled with sockets extension support (the
-     *                  "--enable-sockets" configuration option), a \Socket object of the PHP sockets extension works
-     *                  here too.
+     *                  "--enable-sockets" configuration option, or "--enable-php-sockets" in a native Windows build,
+     *                  which Swoole supports since 6.3.0), a \Socket object of the PHP sockets extension works here
+     *                  too.
      * @param callable|null $read_callback Called with $fd as its only argument when $fd becomes readable. Required
      *                                     when $events includes SWOOLE_EVENT_READ.
      * @param callable|null $write_callback Called with $fd as its only argument when $fd becomes writable. Required
@@ -124,16 +125,19 @@ class Event
      *
      * This function works similarly to statement "setTimeout(callback, 0)" in JavaScript.
      *
-     * Swoole itself declares the return type as bool (that's what reflection reports), but the method never returns
-     * false, so the stub declares it as true.
+     * Since Swoole 6.3.0, this method returns false (with a warning) when the given callback isn't callable, e.g., a
+     * string naming a function that doesn't exist. Before Swoole 6.3.0, it always returned true.
+     *
+     * Note: this stub used to declare the return type as true, as "defer(callable $callback): true"; it is now
+     * declared as bool, matching what the Swoole extension returns since Swoole 6.3.0.
      *
      * @param callable $callback The callback to be executed.
-     * @return true This method always returns true.
+     * @return bool Returns true on success, or false when the callback isn't callable.
      * @alias This method has an alias function \swoole_event_defer().
      * @see \swoole_event_defer()
      * @see \Swoole\Timer::after() Add a timer that only runs once after the specified number of milliseconds.
      */
-    public static function defer(callable $callback): true
+    public static function defer(callable $callback): bool
     {
     }
 
@@ -152,7 +156,8 @@ class Event
      * @param bool $before Execute the callback function at the beginning of each round, instead of at the end. When
      *                     $callback is null, this parameter selects which of the two callbacks to remove.
      * @return bool Returns true on success; returns false when $callback is null but there is no callback of the
-     *              selected kind to remove.
+     *              selected kind to remove. Since Swoole 6.3.0, false is also returned (with a warning) when $callback
+     *              isn't callable, in which case the callback registered before is kept.
      * @alias This method has an alias function \swoole_event_cycle().
      * @see \swoole_event_cycle()
      */
@@ -187,6 +192,13 @@ class Event
      * This method should be called at the end of the script, after all the events have been set up. It does nothing
      * when the event loop doesn't exist, and it can't be called inside a coroutine (a fatal error is triggered in
      * that case).
+     *
+     * Since Swoole 6.3.0, calling exit() in a callback that the event loop runs outside a coroutine (e.g., a timer,
+     * deferred, cycle, or readable/writable callback when coroutines are turned off with
+     * swoole_async_set(['enable_coroutine' => false])) ends the script, as exit() does elsewhere: the event loop stops,
+     * no other callback runs, the code after this method isn't reached, and the script exits with the given status
+     * after its shutdown functions have run. Before 6.3.0, such an exit() ended only that callback, and the event loop
+     * and the rest of the script carried on. Inside a coroutine, exit() throws a \Swoole\ExitException instead.
      *
      * @alias This method has an alias function \swoole_event_wait().
      * @see \swoole_event_wait()

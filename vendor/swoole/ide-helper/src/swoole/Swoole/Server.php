@@ -29,6 +29,8 @@ use Swoole\Server\Port;
  *    * \Swoole\Server::defer()      => \Swoole\Event::defer().
  * 2. Starting from Swoole 5.0.0, default server mode has been changed from SWOOLE_PROCESS to SWOOLE_BASE.
  *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @not-serializable Objects of this class cannot be serialized.
  */
 class Server
@@ -431,7 +433,7 @@ class Server
      *
      * Event names are case-insensitive. This method can only be called before the server is started.
      *
-     * As of Swoole 6.2.5, there are
+     * Since Swoole 5.0.0, there are
      *   - 14 server events.
      *     - \Swoole\Constant::EVENT_START
      *     - \Swoole\Constant::EVENT_BEFORE_SHUTDOWN
@@ -466,8 +468,8 @@ class Server
      * @return bool Returns true on success, or false on failure.
      * @see \Swoole\Server\Port::on()
      * @see \Swoole\Server::getCallback()
-     * @see https://github.com/swoole/swoole-src/blob/v6.2.5/ext-src/swoole_server.cc#L50
-     * @see https://github.com/swoole/swoole-src/blob/v6.2.5/ext-src/swoole_server_port.cc#L33
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server.cc#L53
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server_port.cc#L33
      */
     public function on(string $event_name, callable $callback): bool
     {
@@ -497,8 +499,41 @@ class Server
      * \Swoole\Server::$setting, and are applied to the primary port ($this->ports[0]) as well; to change port-level
      * settings of another port, call method \Swoole\Server\Port::set() on that port instead.
      *
+     * Since Swoole 6.3.0, an invalid setting (e.g., a size string that can't be parsed, a negative size, an
+     * "upload_tmp_dir" that can't be created, or option "dispatch_func" outside of SWOOLE_PROCESS mode) makes this
+     * method throw a \Swoole\Exception; so does calling it after the server has been started. Before 6.3.0, most
+     * invalid settings raised a fatal error (E_ERROR) or a warning instead, and calling it after the server had been
+     * started raised a warning with FALSE returned.
+     *
+     * Since Swoole 6.3.0, setting "service_name" makes the server register itself under that name with a service
+     * registry through a name resolver (e.g., \Swoole\NameResolver\Consul or \Swoole\NameResolver\Nacos) once it
+     * starts, keep the registration alive with periodic heartbeats, and remove it when the server shuts down. Related
+     * settings: "service_resolver" (the \Swoole\NameResolver object to use; when left out, the one resolver passed
+     * through coroutine option "name_resolver" that accepts the name is used), "service_address" and "service_port"
+     * (the address announced, defaulting to the host and port of the server; an explicit IP address is required when
+     * listening on a wildcard address such as 0.0.0.0, or on a Unix socket), "service_options" (an array handed to the
+     * resolver), and "service_heartbeat_interval" (in seconds; 5 by default). An invalid combination of these settings
+     * makes the server fail with an \InvalidArgumentException once it starts. This feature is implemented in the PHP
+     * library bundled with Swoole, so it requires PHP configuration setting swoole.enable_library to be on (the
+     * default).
+     *
+     * Since Swoole 6.3.0, setting "http2_cancel_on_stream_reset" (FALSE by default) makes an HTTP server cancel the
+     * handling of an HTTP/2 request when the client resets its stream: a \Swoole\Coroutine\CanceledException is thrown
+     * inside the coroutine running the "request" event callback (its method getReason() tells which stream was reset),
+     * and a request that is still waiting to be handled is dropped without the callback being called. Catch the
+     * exception in the callback: left uncaught, it's a fatal error that terminates the worker process. The setting
+     * requires setting "enable_coroutine" to be on; otherwise, starting a server with HTTP/2 enabled throws a
+     * \Swoole\Exception.
+     *
      * @param array $settings Settings as key-value pairs. Keys are option names; class \Swoole\Constant contains most of them declared as constants with an "OPTION_" prefix.
-     * @return bool Returns true on success. Returns false if the server has already been started, or (in the SWOOLE_THREAD mode) when called in a thread not related to the server.
+     * @return bool Returns true on success. Returns false (in the SWOOLE_THREAD mode) when called in a thread not
+     *              related to the server, e.g., from a worker thread running the script, with function
+     *              swoole_last_error() returning SWOOLE_ERROR_SERVER_UNRELATED_THREAD. Since Swoole 6.3.0, option
+     *              "package_length_func" given in such a call from a worker thread is still registered for the primary
+     *              port, since each worker thread needs its own copy of that callback. Since Swoole 6.3.0, FALSE is
+     *              also returned when setting "document_root" names a directory that doesn't exist (a warning is
+     *              emitted); before 6.3.0, such a setting was ignored with the same warning.
+     * @throws \Swoole\Exception When a setting is invalid, or when the server has already been started (since Swoole 6.3.0).
      * @see \Swoole\Server::$setting
      * @see \Swoole\Server\Port::set()
      * @see \Swoole\Constant
@@ -515,10 +550,19 @@ class Server
      *
      * - All the event callback functions and all the listening ports must be registered/added before calling this
      *   method.
-     * - If the server fails to start, a fatal error (E_ERROR) is raised instead of false being returned.
+     * - Since Swoole 6.3.0, if the server can't be set up or fails to start (e.g., a required callback such as
+     *   "Receive" or "Request" is missing, or the settings of a port can't be applied), a \Swoole\Exception is thrown.
+     *   Before 6.3.0, a fatal error (E_ERROR) was raised instead.
+     * - In the SWOOLE_THREAD mode, each worker thread runs the script again, and its call of this method starts the
+     *   thread's work instead of a new server. Since Swoole 6.3.0, that call throws a \Swoole\Exception when a port
+     *   uses option "package_length_func" but the worker thread's run of the script didn't set the option (through
+     *   method \Swoole\Server::set() or \Swoole\Server\Port::set()), since each worker thread needs its own copy of
+     *   that callback.
      *
-     * @return bool Returns true when the server is shut down. Returns false if the server has already been started or
-     *              shut down, or if an event loop has already been created in the current process.
+     * @return bool Returns true when the server is shut down. Returns false, with a warning raised, if the server has
+     *              already been started or shut down, or if an event loop has already been created in the current
+     *              process.
+     * @throws \Swoole\Exception When the server can't be set up or fails to start (since Swoole 6.3.0).
      * @see \Swoole\Server::shutdown()
      */
     public function start(): bool
@@ -540,7 +584,7 @@ class Server
      *
      * @param int|string $fd Session ID of the connection. To send data back to a client on a UNIX domain datagram socket, pass the path of the peer socket as a string instead.
      * @param string $send_data The data to send. It must not be empty.
-     * @param int $serverSocket This parameter is used only when sending data back to a client on a UNIX domain datagram socket, to specify the file descriptor of the listening socket to send the data from; by default (-1), the socket where the server received the last datagram is used. It's ignored otherwise.
+     * @param int $serverSocket This parameter is used only when sending data back to a client on a UNIX domain datagram socket, to specify the file descriptor of the listening socket to send the data from; by default (-1), the socket where the server received the last datagram is used. It's ignored otherwise. Since Swoole 6.3.0, false is returned when it isn't the file descriptor of a UNIX domain datagram listening socket of the server.
      * @return bool Returns true on success. Returns false on failure, e.g., the server is not running yet, the data given is empty, or the connection specified does not exist or is already closed.
      * @see \Swoole\Server::sendwait()
      * @see \Swoole\Constant::OPTION_SEND_YIELD
@@ -560,7 +604,7 @@ class Server
      * @param string $ip IP address of the client, either IPv4 or IPv6. If it starts with a "/", it is treated as the path of a peer UNIX domain datagram socket instead.
      * @param int $port Port number of the client. It's ignored when sending to a UNIX domain datagram socket.
      * @param string $send_data The data to send. It must not be empty.
-     * @param int $server_socket File descriptor of the listening socket to send the data from. By default (-1), the first listening socket matching the type of the target address is used.
+     * @param int $server_socket File descriptor of the listening socket to send the data from. By default (-1), the first listening socket matching the type of the target address is used. Since Swoole 6.3.0, false is returned when it isn't the file descriptor of a listening socket of the server matching the type of the target address (UDP, UDP6, or UNIX datagram).
      * @return bool Returns true on success, or false on failure.
      */
     public function sendto(string $ip, int $port, string $send_data, int $server_socket = -1): bool
@@ -637,14 +681,30 @@ class Server
      * The file is sent by the operating system directly (using the sendfile(2) system call where available), without
      * being loaded into PHP memory first.
      *
+     * The signature of this method changed in Swoole 6.3.0:
+     *   - before: public function sendfile(int $conn_fd, string $filename, int $offset = 0, int $length = 0): bool
+     *   - now:    public function sendfile(int $conn_fd, SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
+     *
+     * Since Swoole 6.3.0, the file can also be described by a \Swoole\SendFile object, passed in place of the file
+     * name; in that case, no argument may follow it (a \ValueError is thrown otherwise), and the offset, the length,
+     * and whether to delete the file are taken from the properties of the object.
+     *
+     * Since Swoole 6.3.0, a negative offset or length makes this method emit a warning and return false.
+     *
      * @param int $conn_fd Session ID of the connection.
-     * @param string $filename Path of the file to send.
+     * @param SendFile|string $filename Path of the file to send, or (since Swoole 6.3.0) a \Swoole\SendFile object
+     *                                  describing it. A path containing null bytes makes this method throw a
+     *                                  \ValueError.
      * @param int $offset Offset in bytes from where the transfer starts. By default, the file is sent from the beginning.
      * @param int $length Number of bytes to send. By default, the rest of the file (starting from $offset) is sent.
+     * @param bool $delete_file Whether to delete the file once Swoole is done with it, i.e., once it has been sent, or
+     *                          once the connection has gone away before then (since Swoole 6.3.0). The file is deleted
+     *                          only when this method returns true; when it fails, the file is left untouched.
      * @return bool Returns true on success. Returns false on failure, e.g., the file does not exist, the connection is invalid, or the method is called in the master process (which is not allowed).
+     * @see \Swoole\SendFile
      * @see https://man7.org/linux/man-pages/man2/sendfile.2.html
      */
-    public function sendfile(int $conn_fd, string $filename, int $offset = 0, int $length = 0): bool
+    public function sendfile(int $conn_fd, SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
     {
     }
 
@@ -770,60 +830,95 @@ class Server
     }
 
     /**
-     * Dispatch tasks to task worker processes.
+     * Dispatch tasks to task worker processes and wait for their results.
      *
      * This method can be used only when the server has task worker processes included/created. i.e., the server should
      * have option \Swoole\Constant::OPTION_TASK_WORKER_NUM set to a value greater than 0. It can only be called from
      * event worker processes.
      *
-     * What decides how this method waits is simply whether it's called inside a coroutine:
-     *   - Called inside a coroutine, it works exactly the same as method \Swoole\Server::taskCo(): only the calling
-     *     coroutine is suspended while waiting for the task results, and the other coroutines of the process keep
-     *     running.
+     * Since Swoole 6.3.0, this method and method \Swoole\Server::taskCo() are the same method under two names: both
+     * take the same arguments, follow the same rules, and return the same results, inside a coroutine or not. What
+     * decides how they wait is simply whether they're called inside a coroutine:
+     *   - Called inside a coroutine, only the calling coroutine is suspended while waiting for the task results, and
+     *     the other coroutines of the process keep running.
      *   - Called outside of a coroutine, the whole event worker process is blocked until the results arrive or the
      *     timeout is exceeded.
      *
      * (Before Swoole 4.8.12 and 5.0.1, this method didn't support coroutine at all; back then, method
      * \Swoole\Server::taskCo() had to be used instead when coroutine support was needed.)
      *
-     * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023.
-     * @param float $timeout The maximum waiting time (in seconds) for the task results. If the timeout is exceeded, results of unfinished tasks will be discarded.
-     * @return mixed[]|false Return an array of task results, or false on failure. For details, please check the pseudocode included in this method.
+     * Since Swoole 6.3.0, the returned array has the same keys as the $tasks array, in the same order, so $results[$k]
+     * is the result of $tasks[$k] whatever keys are used (e.g., passing ['a' => 'foo', 'b' => 'bar'] returns the
+     * results under keys 'a' and 'b'). Every task gets an entry: a task that couldn't be dispatched, or that is still
+     * unfinished when the timeout is exceeded, gets false. When the timeout was exceeded, function swoole_last_error()
+     * returns SWOOLE_ERROR_TASK_TIMEOUT afterwards. The array passed in is never modified.
+     *
+     * Before Swoole 6.3.0, the results were keyed differently: inside a coroutine (through method taskCo()) they were
+     * keyed by position (0, 1, 2, ...) whatever keys the $tasks array used, and tasks still unfinished when the timeout
+     * was exceeded were left out of the returned array; outside of a coroutine, tasks still unfinished were left out
+     * too, and an array whose keys weren't exactly the integers 0 to count($tasks) - 1 had its results keyed by
+     * position, or (before Swoole 6.2.6) could crash the worker process.
+     *
+     * Since Swoole 6.2.6, an empty $tasks array makes this method return false right away, with function
+     * swoole_last_error() returning SWOOLE_ERROR_TASK_DISPATCH_FAIL (this was already the case inside a coroutine,
+     * through method taskCo()).
+     *
+     * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023 (with more tasks, a warning is
+     *                       raised and false is returned). Must not be empty.
+     * @param float $timeout The maximum waiting time (in seconds) for the task results. Tasks still unfinished when it
+     *                       is exceeded get false in the returned array, and their results are discarded once they
+     *                       arrive.
+     * @return mixed[]|false Return an array of task results, keyed like the $tasks array, or false on failure (e.g., the
+     *                       $tasks array is empty or has too many tasks, or none of the tasks could be dispatched). For
+     *                       details, please check the pseudocode included in this method.
      * @see \Swoole\Server::taskCo()
+     * @see \Swoole\Server::taskwait()
      * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.
      */
     public function taskWaitMulti(array $tasks, float $timeout = 0.5): array|false
     {
-        if (Coroutine::getCid() !== -1) { // Called inside a coroutine (supported since Swoole 4.8.12 and 5.0.1).
-            return $this->taskCo($tasks, $timeout);
+        if (empty($tasks)) { // Since Swoole 6.2.6.
+            // swoole_last_error() now returns SWOOLE_ERROR_TASK_DISPATCH_FAIL.
+            return false;
         }
 
-        // Now, the server dispatches tasks to task worker processes and waits for the results.
+        // Now, the server dispatches tasks to task worker processes and waits for the results. Inside a coroutine,
+        // only the calling coroutine waits; outside of a coroutine, the whole event worker process does.
 
         // Finally, let's see how the return value looks like.
 
         // Variable $tasks denotes an array of tasks to be dispatched, which may succeed, timeout, or fail.
         $tasks = [
-            0 => 'a successfully finished task',
-            1 => 'a timeout task',
-            2 => 'a failed task',
+            'a' => 'a successfully finished task',
+            'b' => 'a timeout task',
+            'c' => 'a task that could not be dispatched',
         ];
 
         // When timeout is exceeded or all the tasks are completed, this method returns an array of task results (here we assume the return value is $results):
-        //   - The array of task results matches the order of the tasks in the $tasks parameter. e.g., $results[0] is the result of $tasks[0].
-        //   - If a task exceeds the timeout, it won't be included in the return value. e.g., $results[1] is not set (included) since $tasks[1] exceeds the timeout.
-        //   - If a task fails, the corresponding result will be false. e.g., $results[2] is false since $tasks[2] fails.
+        //   - The array of task results has the same keys as the $tasks parameter, in the same order. e.g., $results['a'] is the result of $tasks['a'].
+        //   - If a task fails or exceeds the timeout, the corresponding result will be false. e.g., $results['b'] is false since $tasks['b'] exceeds the timeout.
+        //   - Since a task exceeded the timeout, swoole_last_error() now returns SWOOLE_ERROR_TASK_TIMEOUT.
         return [
-            0 => 'a successfully finished task',
-            2 => false,
+            'a' => 'result of $tasks[\'a\']',
+            'b' => false,
+            'c' => false,
         ];
     }
 
     /**
-     * To dispatch tasks to task worker processes, with the following constraints applied:
-     *   - The server should have option \Swoole\Constant::OPTION_TASK_WORKER_NUM set to a value greater than 0.
-     *   - This method can only be called from event worker processes, and only inside a coroutine; calling it outside
-     *     of a coroutine makes Swoole throw a \Swoole\Error.
+     * Dispatch tasks to task worker processes and wait for their results.
+     *
+     * Since Swoole 6.3.0, this method and method \Swoole\Server::taskWaitMulti() are the same method under two names;
+     * please check method taskWaitMulti() for how they work. In short:
+     *   - The server should have option \Swoole\Constant::OPTION_TASK_WORKER_NUM set to a value greater than 0, and
+     *     this method can only be called from event worker processes.
+     *   - Called inside a coroutine, only the calling coroutine is suspended while waiting for the task results, and
+     *     the other coroutines of the process keep running. Since Swoole 6.3.0, it can be called outside of a
+     *     coroutine as well, in which case the whole event worker process is blocked while waiting; before 6.3.0,
+     *     calling it outside of a coroutine made Swoole throw a \Swoole\Error.
+     *   - The returned array has the same keys as the $tasks array, in the same order, with false for each task that
+     *     couldn't be dispatched or is still unfinished when the timeout is exceeded. Before Swoole 6.3.0, the results
+     *     were keyed by position (0, 1, 2, ...) whatever keys the $tasks array used.
      *
      * The server needs to be configured before using this method, e.g.,
      * ```php
@@ -836,35 +931,25 @@ class Server
      * );
      * ```
      *
-     * Only the calling coroutine is suspended while waiting for the task results; the other coroutines of the process
-     * keep running. Method \Swoole\Server::taskWaitMulti() works exactly the same as this method when it, too, is
-     * called inside a coroutine (supported since Swoole 4.8.12 and 5.0.1).
+     * Since Swoole 6.2.6, when only some of the tasks can't be dispatched (e.g., a large task whose data can't be
+     * written to a temporary file under option \Swoole\Constant::OPTION_TASK_TMPDIR), those tasks get false in the
+     * returned array, and this method still waits for the results of the other tasks. Before, such a failure could
+     * make this method return before all the other tasks had finished, leaving their results out, and the results of
+     * tasks near the end of the $tasks array could be dropped with a warning.
      *
-     * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023.
-     * @param float $timeout The maximum waiting time (in seconds) for the task results. If the timeout is exceeded, results of unfinished tasks will be discarded.
-     * @return mixed[]|false Return an array of task results, or false on failure. For details, please check the pseudocode included in this method.
+     * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023 (with more tasks, a warning is
+     *                       raised and false is returned). Must not be empty: an empty array makes this method return
+     *                       false, with function swoole_last_error() returning SWOOLE_ERROR_TASK_DISPATCH_FAIL.
+     * @param float $timeout The maximum waiting time (in seconds) for the task results. Tasks still unfinished when it
+     *                       is exceeded get false in the returned array, and function swoole_last_error() then returns
+     *                       SWOOLE_ERROR_TASK_TIMEOUT.
+     * @return mixed[]|false Return an array of task results, keyed like the $tasks array, or false on failure (e.g., the
+     *                       $tasks array is empty or has too many tasks, or none of the tasks could be dispatched). For
+     *                       details, please check the pseudocode included in method taskWaitMulti().
      * @see \Swoole\Server::taskWaitMulti()
-     * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.
      */
     public function taskCo(array $tasks, float $timeout = 0.5): array|false
     {
-        // The pseudocode here shows how the return value looks like.
-
-        // Variable $tasks denotes an array of tasks to be dispatched, which may succeed, timeout, or fail.
-        $tasks = [
-            0 => 'a successfully finished task',
-            1 => 'a timeout task',
-            2 => 'a failed task',
-        ];
-
-        // When timeout is exceeded or all the tasks are completed, this method returns an array of task results (here we assume the return value is $results):
-        //   - The array of task results matches the order of the tasks in the $tasks parameter. e.g., $results[0] is the result of $tasks[0].
-        //   - If a task fails or exceeds the timeout, the corresponding result will be false. e.g., $results[1] is false since $tasks[1] exceeds the timeout.
-        return [
-            0 => 'result of $tasks[0]',
-            1 => false,
-            2 => false,
-        ];
     }
 
     /**
@@ -1007,7 +1092,7 @@ class Server
      * @see \Swoole\Server::protect()
      * @see \Swoole\Constant::OPTION_HEARTBEAT_IDLE_TIME
      * @see \Swoole\Constant::OPTION_HEARTBEAT_CHECK_INTERVAL
-     * @see https://github.com/swoole/swoole-src/blob/v6.2.5/ext-src/swoole_server.cc#L3085 The actual default value of parameter $ifCloseConnection
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server.cc#L3391 The actual default value of parameter $ifCloseConnection
      */
     public function heartbeat(bool $ifCloseConnection = false): array|false
     {
@@ -1066,11 +1151,15 @@ class Server
      *
      * At most $find_count session IDs are returned per call. To walk through all the connections of the server, pass
      * the last session ID of the previous batch as parameter $start_fd of the next call, and repeat until the method
-     * returns false. Alternatively, iterate over property \Swoole\Server::$connections instead.
+     * returns an empty array (or false). Alternatively, iterate over property \Swoole\Server::$connections instead.
+     *
+     * Since Swoole 6.3.0, an empty array is returned when there are no more connections to return. Before 6.3.0, false
+     * was returned instead when parameter $start_fd referred to the connection with the highest file descriptor, and an
+     * empty array in other cases where no more connections were found.
      *
      * @param int $start_fd Session ID to start searching from; the connection with this session ID itself is not included in the result. By default (0), searching starts from the very first connection.
      * @param int $find_count Maximum number of session IDs to return. It can't be greater than 100.
-     * @return array|false Returns a list of session IDs on success. Returns false on failure, e.g., the server is not running yet, parameter $find_count is greater than 100, parameter $start_fd is not an existing session ID, or there are no more connections to return.
+     * @return array|false Returns a list of session IDs on success. Returns false on failure, e.g., the server is not running yet, parameter $find_count is greater than 100, or parameter $start_fd is not an existing session ID.
      * @alias This method has an alias of \Swoole\Server::connection_list().
      * @see \Swoole\Server::connection_list()
      * @see \Swoole\Server::$connections
@@ -1276,7 +1365,10 @@ class Server
      *               - concurrency: Number of requests being processed at the moment.
      *               - session_round: Internal counter used to generate session IDs.
      *               - min_fd: The smallest file descriptor among current active connections.
-     *               - max_fd: The largest file descriptor among current active connections.
+     *               - max_fd: The largest file descriptor among current active connections. In SWOOLE_BASE mode, each
+     *               worker process keeps its own connections, so since Swoole 6.2.6 keys min_fd and max_fd report
+     *               the range of the current worker process's connections (before, all worker processes shared one
+     *               range, which could be wrong for any given worker process).
      *               - coroutine_num: Number of active coroutines in the current process.
      *               - coroutine_peek_num: Peak number of coroutines in the current process.
      *               When called in a worker process, keys worker_request_count, worker_response_count,

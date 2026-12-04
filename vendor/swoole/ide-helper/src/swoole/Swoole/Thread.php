@@ -13,6 +13,10 @@ namespace Swoole;
  * shared between threads through the thread-safe containers \Swoole\Thread\Map, \Swoole\Thread\ArrayList, and
  * \Swoole\Thread\Queue. Use method join() to wait for a thread to finish.
  *
+ * The main thread must not finish while other threads are still running: when its PHP script ends with threads still
+ * active, Swoole prints a warning ("... active threads are running, cannot exit safely.") and terminates the whole
+ * process with exit status 200. Join every thread (or make sure they have all finished) before the script ends.
+ *
  * This class is available only when PHP is compiled with Zend Thread Safety (ZTS) enabled and Swoole is installed with
  * the "--enable-swoole-thread" configuration option.
  *
@@ -41,6 +45,8 @@ final class Thread
      * Scheduling policy for methods \Swoole\Thread::setPriority() and \Swoole\Thread::getPriority(): the operating
      * system's standard time-sharing policy, which is the default for regular threads.
      *
+     * This constant isn't defined in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+     *
      * @see \Swoole\Thread::setPriority()
      * @see \Swoole\Thread::getPriority()
      * @see https://man7.org/linux/man-pages/man7/sched.7.html
@@ -51,6 +57,8 @@ final class Thread
      * Scheduling policy for methods \Swoole\Thread::setPriority() and \Swoole\Thread::getPriority(): the
      * first-in-first-out real-time policy, under which a thread keeps running until it blocks or a higher-priority
      * thread becomes runnable. Using it usually requires elevated (root) privileges.
+     *
+     * This constant isn't defined in native Windows builds of Swoole, which Swoole supports since 6.3.0.
      *
      * @see \Swoole\Thread::setPriority()
      * @see \Swoole\Thread::getPriority()
@@ -63,6 +71,8 @@ final class Thread
      * real-time policy, which behaves like Thread::SCHED_FIFO except that each thread is only allowed to run for a
      * limited time slice before the next thread of the same priority gets a turn. Using it usually requires elevated
      * (root) privileges.
+     *
+     * This constant isn't defined in native Windows builds of Swoole, which Swoole supports since 6.3.0.
      *
      * @see \Swoole\Thread::setPriority()
      * @see \Swoole\Thread::getPriority()
@@ -123,15 +133,30 @@ final class Thread
      * Since Swoole 6.2.4, calling the constructor a second time on the same object throws an \Error, since that would
      * replace the thread the object already manages.
      *
-     * @param string $script_file Path to the PHP script file that will be executed in the thread.
-     * @param mixed ...$args List of arguments to pass to the PHP script file.
-     *                       Inside the thread created, these arguments can be accessed via method Thread::getArguments().
-     * @throws Exception When $script_file is an empty string, or when the operating system fails to create the new
-     *                   thread.
+     * Since Swoole 6.3.0, the thread can run a built-in PHP function instead of a PHP script file: when $entry is the
+     * name of a function provided by PHP or by an extension (e.g., "sleep"), or of a public static method of a built-in
+     * class (written as "ClassName::methodName"), the thread calls it with $args as its arguments, e.g.,
+     * ```php
+     * $thread = new Swoole\Thread('usleep', 100000);
+     * ```
+     * Functions and classes defined in PHP code can't be used this way, since a new thread starts with none of them
+     * loaded. Arrays passed to such a function arrive as plain PHP arrays.
+     *
+     * The signature of this method changed in Swoole 6.3.0 (only the name of the first parameter changed):
+     *   - before: public function __construct(string $script_file, mixed ...$args)
+     *   - now:    public function __construct(string $entry, mixed ...$args)
+     *
+     * @param string $entry Path to the PHP script file that will be executed in the thread, or (since Swoole 6.3.0) the
+     *                      name of a built-in function or public static method to call in it, as described above.
+     * @param mixed ...$args List of arguments to pass to the PHP script file (or to the built-in function).
+     *                       Inside a thread running a script, these arguments can be accessed via method
+     *                       Thread::getArguments().
+     * @throws Exception When $entry is an empty string, or when the operating system fails to create the new thread.
      * @throws \Error When the constructor is called more than once on the same object (since Swoole 6.2.4).
      * @see Thread::getArguments()
+     * @see Thread::getResult()
      */
-    public function __construct(string $script_file, mixed ...$args)
+    public function __construct(string $entry, mixed ...$args)
     {
     }
 
@@ -148,7 +173,9 @@ final class Thread
     /**
      * Blocks the main thread (the calling thread) until this thread finishes its execution.
      *
-     * @return bool TRUE on success, or FALSE on failure.
+     * @return bool TRUE once the thread has finished, or FALSE right away when the thread isn't joinable, i.e., when
+     *              it has already been joined or detached.
+     * @see \Swoole\Thread::joinable()
      * @see https://en.cppreference.com/w/cpp/thread/thread/join
      */
     public function join(): bool
@@ -175,6 +202,25 @@ final class Thread
      *             of the thread's PHP script once the thread has finished.
      */
     public function getExitStatus(): int
+    {
+    }
+
+    /**
+     * Get the value returned by the thread once it has finished.
+     *
+     * That's the value the thread's PHP script returned with a top-level return statement, or the return value of the
+     * built-in function the thread ran (see the constructor). The value is serialized when the thread finishes and
+     * unserialized here, so it can be of any serializable type.
+     *
+     * This feature requires PHP 8.4 or later; on older PHP versions, this method always returns NULL.
+     *
+     * @return mixed The value returned by the thread, or NULL when it returned nothing (or when the thread ended with
+     *               an uncaught exception or a fatal error).
+     * @throws \Error When the thread hasn't finished yet (or has never been started).
+     * @see Thread::getExitStatus()
+     * @since 6.3.0
+     */
+    public function getResult(): mixed
     {
     }
 
@@ -207,7 +253,8 @@ final class Thread
      *
      * The ID is the one assigned by the threading library (pthreads); it's unique among running threads of the
      * process, but may be reused after a thread finishes. To get the thread ID assigned by the operating system,
-     * use method getNativeId() instead.
+     * use method getNativeId() instead. On Windows, this method returns the operating system's own thread ID, the
+     * same value method getNativeId() returns.
      *
      * @return int ID of the current thread.
      * @see \Swoole\Thread::getNativeId()
@@ -251,6 +298,8 @@ final class Thread
     /**
      * Set the name of the current thread (the thread the call is made from).
      *
+     * On Linux, a thread name can be at most 15 bytes long; a longer name makes the method fail.
+     *
      * @param string $name The new name of the thread.
      * @return bool TRUE on success, or FALSE on failure.
      * @see https://linux.die.net/man/3/pthread_setname_np
@@ -262,8 +311,8 @@ final class Thread
     /**
      * Set CPU affinity of the current thread (the thread the call is made from).
      *
-     * This method is available only on some operating systems that support CPU affinity. It's not available on Windows
-     * or macOS.
+     * This method is available only on operating systems that support CPU affinity, e.g., Linux, FreeBSD, and (since
+     * Swoole 6.3.0, the first release with native Windows builds) Windows. It's not available on macOS.
      *
      * @param array<int> $cpu_settings IDs of the CPU cores the thread is allowed to run on, starting from 0. An ID
      *                                 beyond the last CPU core, or (since Swoole 6.2.4) a negative one, makes the
@@ -279,8 +328,8 @@ final class Thread
     /**
      * Get CPU affinity of the current thread (the thread the call is made from).
      *
-     * This method is available only on some operating systems that support CPU affinity. It's not available on Windows
-     * or macOS.
+     * This method is available only on operating systems that support CPU affinity, e.g., Linux, FreeBSD, and (since
+     * Swoole 6.3.0, the first release with native Windows builds) Windows. It's not available on macOS.
      *
      * @return array<int> An array of integers representing the affinity mask of current thread. Despite the return
      *                    type declared, FALSE is returned at run time (with an E_WARNING level error thrown out) when
@@ -298,9 +347,14 @@ final class Thread
      * has and changes its priority only. Before 6.2.4, leaving it out made Swoole ask the operating system for an
      * invalid scheduling policy, so the call always failed; pass both parameters explicitly on older versions.
      *
-     * @param int $priority The new scheduling priority. What counts as a valid value depends on the scheduling policy.
+     * In native Windows builds of Swoole (supported since 6.3.0), parameter $policy is ignored, and $priority is a level
+     * from 0 (idle) to 6 (time-critical), with 3 being normal; a value below 0 or above 6 is treated as 0 or 6. The
+     * method returns FALSE without raising a warning when Windows refuses the change.
+     *
+     * @param int $priority The new scheduling priority. What counts as a valid value depends on the scheduling policy
+     *                      (and on Windows, it's a level from 0 to 6, as described above).
      * @param int $policy The scheduling policy to use, one of the \Swoole\Thread::SCHED_* constants; -1 (the default)
-     *                    keeps the current policy, as described above.
+     *                    keeps the current policy, as described above. Ignored on Windows.
      * @return bool Returns true on success or false on failure.
      * @see \Swoole\Thread::getPriority()
      * @see https://linux.die.net/man/3/pthread_setschedparam
@@ -312,10 +366,19 @@ final class Thread
     /**
      * Get scheduling policy and priority of the current thread (the thread the call is made from).
      *
-     * @return array{policy: int, priority: int} An array containing the scheduling policy and priority of the thread.
-     *                                           Despite the return type declared, FALSE is returned at run time (with
-     *                                           an E_WARNING level error thrown out) when the underlying system call
-     *                                           fails.
+     * In native Windows builds of Swoole (supported since 6.3.0), the array holds four elements instead of two:
+     *   - "policy" and "process_priority_class": the Windows priority class of the whole process (e.g., 0x20 for
+     *     NORMAL_PRIORITY_CLASS).
+     *   - "thread_priority": the Windows priority level of the thread, from -15 (idle) to 15 (time-critical), with 0
+     *     being normal.
+     *   - "priority": a single number combining the two, from -20 to 25, with 0 meaning a normal thread in a normal
+     *     process.
+     * Note that these values aren't on the same scale as the 0 to 6 levels method setPriority() takes on Windows.
+     *
+     * @return array<string, int> An array with elements "policy" and "priority" (plus two more elements on Windows,
+     *                            as described above). Despite the return type declared, FALSE is returned at run time
+     *                            (with an E_WARNING level error thrown out) when the underlying system call fails.
+     * @see https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities
      * @see \Swoole\Thread::setPriority()
      * @see https://linux.die.net/man/3/pthread_getschedparam
      */

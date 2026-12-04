@@ -28,8 +28,8 @@ namespace Swoole\Thread;
 final class ArrayList implements \ArrayAccess, \Countable
 {
     /**
-     * Although Swoole declares this property (as a read-only property), as of Swoole 6.2.5 it is never assigned
-     * anywhere in the Swoole source code, so it always holds its default value of 0.
+     * Although Swoole declares this property (as a read-only property), it has never been assigned anywhere in the
+     * Swoole source code since the class was added in Swoole 6.0.0, so it always holds its default value of 0.
      *
      * @readonly
      */
@@ -78,9 +78,12 @@ final class ArrayList implements \ArrayAccess, \Countable
      *
      * @param mixed $key Index to store the element at. It must be an integer (or a value convertible to one) between
      *                   0 and the current size of the list; when it equals the size of the list (or NULL is given,
-     *                   as in `$list[] = $value`), the element is appended to the end of the list.
+     *                   as in `$list[] = $value`), the element is appended to the end of the list. An index of -1
+     *                   appends the element as well.
      * @param mixed $value The element to store.
-     * @throws \Swoole\Exception When the index is out of range (greater than the current size of the list).
+     * @throws \Swoole\Exception When the index is out of range: greater than the current size of the list, or (since
+     *                           Swoole 6.3.0) lower than -1. Before Swoole 6.3.0, an index lower than -1 wasn't
+     *                           rejected.
      * @see \ArrayAccess::offsetSet()
      * @see https://www.php.net/manual/en/arrayaccess.offsetset.php
      * {@inheritDoc}
@@ -93,7 +96,8 @@ final class ArrayList implements \ArrayAccess, \Countable
      * Remove the element at the given index, i.e., what `unset($list[$key])` does. The elements after it are shifted
      * down by one position, so the list stays a gapless, consecutively-indexed list.
      *
-     * @param mixed $key Index of the element to remove. It must be an integer (or a value convertible to one).
+     * @param mixed $key Index of the element to remove. It must be an integer (or a value convertible to one). Since
+     *                   Swoole 6.3.0, an index that doesn't exist in the list is silently ignored.
      * @see \ArrayAccess::offsetUnset()
      * @see https://www.php.net/manual/en/arrayaccess.offsetunset.php
      * {@inheritDoc}
@@ -104,6 +108,9 @@ final class ArrayList implements \ArrayAccess, \Countable
 
     /**
      * Find the first element equal to the given value.
+     *
+     * Values are compared strictly, like the === operator, so 1 doesn't match "1" or 1.0. Only integers, floats,
+     * strings, booleans, and NULL can match; an element holding an array or an object never matches.
      *
      * @param mixed $value The value to search for.
      * @return int Index of the first matching element. Despite the declared return type, NULL is returned when no
@@ -117,12 +124,20 @@ final class ArrayList implements \ArrayAccess, \Countable
      * Atomically increase the numeric value stored at the given index.
      *
      * When the index equals the current size of the list (or NULL is given as the index), a new element is appended
-     * to the list with $value as its initial value.
+     * to the list with $value as its initial value (a float if $value is a float, or else $value converted to an
+     * integer).
+     *
+     * Since Swoole 6.3.0, when the value already stored there is neither an integer nor a float, the element is left
+     * unchanged and FALSE is returned; before Swoole 6.3.0, the stored value was treated as an integer anyway, which
+     * corrupted it. When the stored value is an integer, $value is converted to an integer before it's applied (e.g.,
+     * 1.5 counts as 1).
      *
      * @param mixed $key Index of the element to update.
      * @param mixed $value The amount to add. The default value is 1.
-     * @return mixed The new value of the element (an integer, or a float when the stored value is a float).
-     * @throws \Swoole\Exception When the index is out of range.
+     * @return int|float|false The new value of the element (an integer, or a float when the stored value is a
+     *                         float), or FALSE (since Swoole 6.3.0) when the stored value isn't a number.
+     * @throws \Swoole\Exception When the index is out of range, i.e., lower than -1 (since Swoole 6.3.0) or greater
+     *                           than the current size of the list (-1 and NULL append a new element).
      */
     public function incr(mixed $key, mixed $value = 1): mixed
     {
@@ -132,12 +147,20 @@ final class ArrayList implements \ArrayAccess, \Countable
      * Atomically decrease the numeric value stored at the given index.
      *
      * When the index equals the current size of the list (or NULL is given as the index), a new element is appended
-     * to the list with the negated amount (-$value) as its initial value.
+     * to the list with the negated amount (-$value) as its initial value (a float if $value is a float, or else
+     * $value converted to an integer).
+     *
+     * Since Swoole 6.3.0, when the value already stored there is neither an integer nor a float, the element is left
+     * unchanged and FALSE is returned; before Swoole 6.3.0, the stored value was treated as an integer anyway, which
+     * corrupted it. When the stored value is an integer, $value is converted to an integer before it's applied (e.g.,
+     * 1.5 counts as 1).
      *
      * @param mixed $key Index of the element to update.
      * @param mixed $value The amount to subtract. The default value is 1.
-     * @return mixed The new value of the element (an integer, or a float when the stored value is a float).
-     * @throws \Swoole\Exception When the index is out of range.
+     * @return int|float|false The new value of the element (an integer, or a float when the stored value is a
+     *                         float), or FALSE (since Swoole 6.3.0) when the stored value isn't a number.
+     * @throws \Swoole\Exception When the index is out of range, i.e., lower than -1 (since Swoole 6.3.0) or greater
+     *                           than the current size of the list (-1 and NULL append a new element).
      */
     public function decr(mixed $key, mixed $value = 1): mixed
     {
@@ -172,7 +195,12 @@ final class ArrayList implements \ArrayAccess, \Countable
     }
 
     /**
-     * Sort the list in ascending order, without maintaining index association.
+     * Sort the list in ascending order, without maintaining index association (like PHP's sort()).
+     *
+     * Values are compared the way PHP compares them (e.g., numeric strings are compared as numbers). Only integers,
+     * floats, strings, and NULL can be compared with each other, plus booleans with NULL or with the same boolean;
+     * when the list holds values that can't be compared this way (e.g., arrays, objects, or booleans next to numbers
+     * or strings), an \Error ("Unsupported operand types") is thrown.
      *
      * @since 6.0.1
      * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.

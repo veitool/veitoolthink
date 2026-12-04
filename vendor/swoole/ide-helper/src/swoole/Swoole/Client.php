@@ -13,6 +13,8 @@ namespace Swoole;
  * persistent connections: when the socket type includes the SWOOLE_KEEP flag, the underlying connection is kept
  * open and reused across multiple objects (and even multiple requests) within the same process.
  *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @not-serializable Objects of this class cannot be serialized.
  * @see \Swoole\Coroutine\Client
  */
@@ -192,8 +194,13 @@ class Client
     /**
      * Set options of the client object before connecting to a remote server.
      *
+     * The settings are only stored here; they get applied (and checked) when method connect() is called. Since Swoole
+     * 6.3.0, an invalid setting (e.g., an SSL certificate file that doesn't exist, an empty "package_eof", or a
+     * "bind_address" the client can't bind to) makes method connect() throw a \Swoole\Exception; before 6.3.0, it
+     * raised a fatal error (E_ERROR) or a warning instead.
+     *
      * @param array $settings Client settings, merged into any settings passed to previous calls of this method.
-     * @return bool TRUE if succeeds; otherwise FALSE.
+     * @return bool Always TRUE.
      * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.
      */
     public function set(array $settings): bool
@@ -211,12 +218,15 @@ class Client
      * @param string $host Server host name or IP address (or socket path for Unix domain sockets). Host names are
      *                     resolved automatically.
      * @param int $port Server port. Not needed for Unix domain sockets.
+     *                  For a TCP client, a port below 0 or above 65535 makes this method emit a warning
+     *                  ("The port is invalid") and return FALSE.
      * @param float $timeout Connection timeout in seconds. Default: 0.5 seconds.
      * @param int $sock_flag Extra connection flag. For TCP sockets, a non-zero value makes the connect call
      *                       non-blocking; for UDP sockets, a value of 1 binds the socket to the remote address so
      *                       that only packets from that address are received.
      * @return bool TRUE if the connection is established (or a pooled connection is reused); otherwise FALSE, with
      *              property $errCode updated accordingly.
+     * @throws \Swoole\Exception When a setting passed to method set() is invalid (since Swoole 6.3.0).
      * @see \Swoole\Client::$reuse
      * @see \Swoole\Client::$errCode
      */
@@ -233,6 +243,10 @@ class Client
      * NOTE: the method signature published by Swoole declares parameter $size with a default value of 65536, but the
      * underlying implementation uses 65535 when the argument is omitted; the default value declared here reflects the
      * actual behavior. Also, unless flag Client::MSG_WAITALL is given, a $size greater than 65535 is lowered to 65535.
+     *
+     * Since Swoole 6.2.7, when "open_length_check" is enabled with a custom "package_length_func" callback and that
+     * callback closes the client, this method returns FALSE with property $errCode set to
+     * SWOOLE_ERROR_CLIENT_NO_CONNECTION.
      *
      * @param int $size Maximum number of bytes to receive.
      * @param int $flag Receive flags. It can be a bitwise OR of class constants like Client::MSG_WAITALL or
@@ -266,7 +280,8 @@ class Client
      *
      * @param string $filename Path of the file to send. It cannot be empty.
      * @param int $offset Offset in bytes from where to start reading the file. Default: 0 (the beginning of the file).
-     * @param int $length Number of bytes to send. Default: 0 (until the end of the file).
+     * @param int $length Number of bytes to send. Default: 0 (until the end of the file). Since Swoole 6.3.0, a
+     *                    negative offset or length makes this method emit a warning and return FALSE.
      * @return bool TRUE if the whole file (or requested portion) is sent; otherwise FALSE, with property $errCode
      *              updated accordingly.
      */
@@ -310,12 +325,17 @@ class Client
      * "--enable-openssl" included; since Swoole 6.2.0, OpenSSL support is always built in, so this method is always
      * available.
      *
+     * Since Swoole 6.3.0, an invalid SSL setting passed to method set() (e.g., an "ssl_cert_file" that doesn't exist,
+     * or an "ssl_key_file" given without an "ssl_cert_file") makes this method throw a \Swoole\Exception; before
+     * 6.3.0, it raised a fatal error (E_ERROR) instead.
+     *
      * @param callable|null $onSslReady Callback function to be executed when SSL handshake is successful. The
      *                                  parameter exists since Swoole 6.0.0 for signature compatibility with child
      *                                  class \Swoole\Async\Client only; passing any value to it here (even NULL)
      *                                  makes this method throw a \Swoole\Exception, since synchronous clients don't
      *                                  support the callback.
      * @return bool TRUE if SSL handshake is successful; otherwise FALSE.
+     * @throws \Swoole\Exception When an SSL setting passed to method set() is invalid (since Swoole 6.3.0).
      */
     public function enableSSL(?callable $onSslReady = null): bool
     {
@@ -406,9 +426,12 @@ class Client
      *
      * This method is available only when Swoole is installed with option "--enable-sockets" included.
      *
-     * @return \Socket|false Returns a Socket object on success; otherwise FALSE. Since Swoole 6.1.2, the returned
-     *                       Socket object holds a duplicate of the underlying socket handle instead of the original
-     *                       one, so closing the returned Socket object no longer affects the socket held by Swoole.
+     * @return \Socket|false Returns a Socket object on success; otherwise FALSE (e.g., the client isn't connected, or
+     *                       it was created with flag SWOOLE_KEEP: persistent connections are refused with a warning
+     *                       raised). Calling this method again returns the same Socket object. Since Swoole 6.1.2,
+     *                       the returned Socket object holds a duplicate of the underlying socket handle instead of
+     *                       the original one, so closing the returned Socket object no longer affects the socket held
+     *                       by Swoole.
      */
     public function getSocket(): \Socket|false
     {

@@ -116,11 +116,25 @@ final class Server
      * Update server settings.
      *
      * The settings given are merged into property $settings; they take effect (and, since Swoole 6.2.3, are validated)
-     * when method Server::start() is called: an invalid protocol setting makes that method fail with FALSE returned.
+     * when method Server::start() is called. Since Swoole 6.3.0, an invalid setting makes that method throw a
+     * \Swoole\Exception; before 6.3.0 (starting from 6.2.3), an invalid protocol setting made it fail with FALSE
+     * returned instead.
+     *
+     * Since Swoole 6.3.0, setting "service_name" makes the server register itself under that name with a service
+     * registry through a name resolver (e.g., \Swoole\NameResolver\Consul or \Swoole\NameResolver\Nacos) once it
+     * starts, keep the registration alive with periodic heartbeats, and remove it when the server shuts down. Related
+     * settings: "service_resolver" (the \Swoole\NameResolver object to use; when left out, the one resolver passed
+     * through coroutine option "name_resolver" that accepts the name is used), "service_address" and "service_port"
+     * (the address announced, defaulting to the host and port of the server; an explicit IP address is required when
+     * listening on a wildcard address such as 0.0.0.0, or on a Unix socket), "service_options" (an array handed to the
+     * resolver), and "service_heartbeat_interval" (in seconds; 5 by default). An invalid combination of these settings
+     * makes method Server::start() throw an \InvalidArgumentException. This feature is implemented in the PHP library
+     * bundled with Swoole, so it requires PHP configuration setting swoole.enable_library to be on (the default).
      *
      * @param array $settings Settings to update, e.g., "http_parse_cookie", "http_parse_post", "http_parse_files",
      *                        "http_compression", "upload_tmp_dir", and protocol options of the underlying socket.
-     * @return bool Return TRUE on success; return FALSE when an empty array is given.
+     * @return bool Always TRUE since Swoole 6.3.0, even when an empty array is given; before 6.3.0, FALSE was returned
+     *              (and nothing was changed) for an empty array.
      * @see \Swoole\Coroutine\Http\Server::$settings
      * @see \Swoole\Coroutine\Http\Server::start()
      */
@@ -155,15 +169,24 @@ final class Server
      * server is stopped with method Server::shutdown(), or until an unrecoverable error happens while accepting
      * connections. Each incoming connection is handled in a new coroutine.
      *
+     * Since Swoole 6.2.7, a request whose header block doesn't hold a complete request line and headers (e.g., one
+     * that starts with an empty line, "\r\n\r\n") is answered with a "400 Bad Request" response instead of being
+     * passed to a request handler.
+     *
+     * Since Swoole 6.3.0, an invalid setting in property $settings (e.g., an unknown "package_length_type", or an
+     * "upload_tmp_dir" that can't be created) makes this method throw a \Swoole\Exception before the server starts;
+     * for an invalid socket or protocol setting, properties $errCode and $errMsg are set to SOCKET_EINVAL and its
+     * message as well. Before 6.3.0, an invalid protocol setting made the method return FALSE (with $errCode and
+     * $errMsg set the same way) instead, while some other invalid settings raised a fatal error (E_ERROR); and before
+     * Swoole 6.2.3, an invalid protocol setting was reported with a warning only, and the server started anyway.
+     *
      * @return bool Returns TRUE once the server is stopped with method Server::shutdown(). Returns FALSE, with
-     *              properties $errCode and $errMsg updated accordingly, in two cases:
-     *              - Property $settings holds an invalid protocol setting (e.g., an unknown "package_length_type");
-     *              $errCode is set to SOCKET_EINVAL then. Before Swoole 6.2.3, such a setting was reported with a
-     *              warning only, and the server started anyway.
-     *              - An unrecoverable error happens while accepting a connection (e.g., the SSL context of the
-     *              listening socket can't be created because of a bad certificate or key file, which sets $errCode
-     *              to SWOOLE_ERROR_SSL_CREATE_CONTEXT_FAILED); a warning is raised as well. Before Swoole 6.2.3, the
-     *              method returned TRUE in this case, as if the server had been shut down normally.
+     *              properties $errCode and $errMsg updated accordingly and a warning raised, when an unrecoverable
+     *              error happens while accepting a connection (e.g., the SSL context of the listening socket can't be
+     *              created because of a bad certificate or key file, which sets $errCode to
+     *              SWOOLE_ERROR_SSL_CREATE_CONTEXT_FAILED). Before Swoole 6.2.3, the method returned TRUE in this case,
+     *              as if the server had been shut down normally.
+     * @throws \Swoole\Exception When a setting in property $settings is invalid (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\Http\Server::shutdown()
      * @see \Swoole\Coroutine\Http\Server::$errCode
      * @see \Swoole\Coroutine\Http\Server::$errMsg
@@ -190,6 +213,18 @@ final class Server
      * @see \Swoole\Coroutine\Http\Server::start()
      */
     private function onAccept(Socket $conn): void
+    {
+    }
+
+    /**
+     * Internal helper that sends the HTTP/2 frames queued for a connection, run in a separate coroutine when the loop
+     * receiving data from that connection has queued frames that nothing else would send. It's called by Swoole itself;
+     * it isn't meant to be called from PHP code.
+     *
+     * @param Socket $conn The socket object of the connection.
+     * @since 6.3.0
+     */
+    private function flushHttp2Queue(Socket $conn): void
     {
     }
 }

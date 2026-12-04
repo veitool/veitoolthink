@@ -25,6 +25,12 @@ use Swoole\Coroutine\Iterator;
  * not supported in Swoole coroutines; the headers it reports are shared by the whole process, so they can't be told
  * apart per coroutine).
  *
+ * Since Swoole 6.3.0, each coroutine keeps its own error reporting level: calling function error_reporting() (or using
+ * the @ error control operator) inside a coroutine affects that coroutine only, and a new coroutine starts with the
+ * configured level (PHP configuration setting "error_reporting") instead of inheriting the current level of the code
+ * that creates it. Before 6.3.0, the level was shared by all coroutines, so a change made in one coroutine (other than
+ * through the @ operator) was seen by every other coroutine too.
+ *
  * @alias This class has an alias of "\co" when directive "swoole.use_shortname" is not explicitly turned off.
  * @see \co
  * @see \Swoole\Runtime::enableCoroutine()
@@ -69,7 +75,12 @@ class Coroutine
     /**
      * To set runtime configurations of coroutines.
      *
+     * Since Swoole 6.3.0, an invalid option (e.g., a size string that can't be parsed, a negative HTTP/2 setting, or an
+     * "exit_condition" that isn't callable) makes this method throw a \Swoole\Exception; before 6.3.0, it raised a
+     * warning or a fatal error (E_ERROR) instead.
+     *
      * @param array $options An array of runtime options, e.g., "max_coroutine", "hook_flags", "socket_timeout", "enable_preemptive_scheduler", etc.
+     * @throws \Swoole\Exception When an option is invalid (since Swoole 6.3.0).
      * @alias This method has an alias method \Swoole\Coroutine\Scheduler::set().
      * @see \Swoole\Coroutine\Scheduler::set()
      */
@@ -132,11 +143,13 @@ class Coroutine
      * "--with-liburing-dir") configuration option (so that file operations go through io_uring, a Linux facility for
      * asynchronous I/O), such operations can be cancelled like any other.
      *
-     * The signature of this method changed in Swoole 6.1.0:
-     *   - before: public static function cancel(int $cid): bool
-     *   - now:    public static function cancel(int $cid, bool $throw_exception = false): bool
+     * The signature of this method changed in Swoole 6.1.0 and again in Swoole 6.3.0:
+     *   - before 6.1.0: public static function cancel(int $cid): bool
+     *   - 6.1.0 to 6.2: public static function cancel(int $cid, bool $throw_exception = false): bool
+     *   - now:          public static function cancel(int $cid, bool $throw_exception = false, mixed $reason = null): bool
      *
-     * Passing TRUE for the new parameter lets the target coroutine clean up after itself, e.g.,
+     * Passing TRUE for $throw_exception lets the target coroutine clean up after itself, and (since Swoole 6.3.0) a
+     * $reason passed along tells it why it was cancelled, e.g.,
      *
      * ```php
      * $cid = Swoole\Coroutine::create(function () {
@@ -145,11 +158,11 @@ class Coroutine
      *             Swoole\Coroutine::sleep(0.1);
      *         }
      *     } catch (Swoole\Coroutine\CanceledException $e) {
-     *         echo "cancelled; releasing resources here\n";
+     *         echo "cancelled ({$e->getReason()}); releasing resources here\n";
      *     }
      * });
      * Swoole\Coroutine::sleep(0.3);
-     * Swoole\Coroutine::cancel($cid, true);
+     * Swoole\Coroutine::cancel($cid, true, 'shutting down');
      * ```
      *
      * @param int $cid Coroutine ID. Unlike most other methods of this class, 0 is not treated as the ID of current
@@ -160,15 +173,21 @@ class Coroutine
      *                              FALSE (the default), the coroutine is simply cancelled without an exception, and
      *                              this method returns FALSE if the coroutine happens to be in a state that can not be
      *                              cancelled.
+     * @param mixed $reason Why the coroutine is cancelled (since Swoole 6.3.0): any value, made available to the
+     *                      target coroutine through method \Swoole\Coroutine\CanceledException::getReason(). It can
+     *                      only be given together with $throw_exception set to TRUE; passing a non-NULL value while
+     *                      $throw_exception is FALSE makes this method throw a \ValueError.
      * @return bool Returns true on success, or false on failure. Use function \swoole_last_error() to get the error
      *              code when failed, e.g., SWOOLE_ERROR_CO_NOT_EXISTS when the given coroutine doesn't exist,
      *              SWOOLE_ERROR_CO_CANCELED when the coroutine has already been cancelled this way (only when
      *              $throw_exception is TRUE), or SWOOLE_ERROR_CO_CANNOT_CANCEL when $throw_exception is FALSE and the
      *              coroutine is in a state that can not be cancelled.
+     * @throws \ValueError When $reason is not NULL while $throw_exception is FALSE (since Swoole 6.3.0).
      * @see \Swoole\Coroutine\CanceledException
+     * @see \Swoole\Coroutine\CanceledException::getReason()
      * @since 4.7.0
      */
-    public static function cancel(int $cid, bool $throw_exception = false): bool
+    public static function cancel(int $cid, bool $throw_exception = false, mixed $reason = null): bool
     {
     }
 
@@ -227,11 +246,13 @@ class Coroutine
      * @param float $timeout The time limit in seconds. Fractions are honored since Swoole 6.2.4 (e.g., 0.5 means half a
      *                       second; anything below 0.001 counts as 0.001). Before 6.2.4, the fractional part was
      *                       dropped, so the limit was effectively whole seconds (1.5 behaved like 1), and a value
-     *                       below 1 set no limit at all, with a warning raised. When 0 or a negative number is given,
-     *                       no limit is set and FALSE is returned; before 6.2.4, a negative number raised a warning
-     *                       and returned TRUE without setting a limit.
-     * @return bool Returns TRUE when the time limit is set, or FALSE when $timeout is 0 or negative (before Swoole
-     *              6.2.4, FALSE was returned for 0 only).
+     *                       below 1 set no limit at all, with a warning raised. Since Swoole 6.3.0, passing 0 removes
+     *                       the limit set earlier on the calling coroutine (if any) and returns TRUE; before 6.3.0, 0
+     *                       left any earlier limit in place and returned FALSE. When a negative number is given, no
+     *                       limit is set and FALSE is returned; before 6.2.4, a negative number raised a warning and
+     *                       returned TRUE without setting a limit.
+     * @return bool Returns TRUE when the time limit is set (or, since Swoole 6.3.0, removed by passing 0), or FALSE when
+     *              $timeout is negative (or, before 6.3.0, 0).
      * @see \Swoole\Coroutine\TimeoutException
      * @see \Swoole\Coroutine::cancel()
      * @since 6.2.0
@@ -583,9 +604,11 @@ class Coroutine
      *                      - If TRUE (enabled), a random address is returned.
      *                      - If FALSE (disabled, the default), the first address is returned.
      *                      The result is cached in memory for 60 seconds by default. The expiration time can be
-     *                      configured through runtime option \Swoole\Constant::OPTION_DNS_CACHE_REFRESH_TIME. Note that
-     *                      the cache is keyed by the domain name only: an address cached by an AF_INET lookup is also
-     *                      returned for an AF_INET6 lookup of the same domain name (and vice versa) until it expires.
+     *                      configured through runtime option \Swoole\Constant::OPTION_DNS_CACHE_REFRESH_TIME. Since
+     *                      Swoole 6.3.0, AF_INET and AF_INET6 lookups of the same domain name are cached separately.
+     *                      Before 6.3.0, the cache was keyed by the domain name only, so an address cached by an
+     *                      AF_INET lookup was also returned for an AF_INET6 lookup of the same domain name (and vice
+     *                      versa) until it expired.
      *                      When failed, function swoole_last_error() can be used to get the error code. Here are some
      *                      common errors:
      *                      - SWOOLE_ERROR_DNSLOOKUP_RESOLVE_FAILED: The domain name can not be resolved.
@@ -673,11 +696,13 @@ class Coroutine
      * Please check documentation of method \Swoole\Coroutine\System::statvfs() for more details.
      *
      * @param string $path Path of any file or directory on the filesystem.
-     * @return array Returns an array of filesystem statistics, with fields like "bsize", "blocks", "bfree", and "bavail" in it.
+     * @return array|false Returns an array of filesystem statistics, with fields like "bsize", "blocks", "bfree", and
+     *                     "bavail" in it; since Swoole 6.3.0, FALSE when the information can't be retrieved (before
+     *                     6.3.0, the return type was declared as array).
      * @alias Alias of method \Swoole\Coroutine\System::statvfs().
      * @see \Swoole\Coroutine\System::statvfs()
      */
-    public static function statvfs(string $path): array
+    public static function statvfs(string $path): array|false
     {
     }
 
@@ -719,6 +744,8 @@ class Coroutine
      *
      * Please check documentation of method \Swoole\Coroutine\System::wait() for more details.
      *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+     *
      * @param float $timeout The maximum time to wait (in seconds). If specified as a negative number (which is the
      *                       default), it waits indefinitely until a child process exits.
      * @return array|false Returns FALSE on failure; otherwise, returns an array with fields "pid", "code", and "signal" in it.
@@ -735,6 +762,8 @@ class Coroutine
      *
      * Please check documentation of method \Swoole\Coroutine\System::waitPid() for more details.
      *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+     *
      * @param int $pid Process ID of the child process to wait for.
      * @param float $timeout The maximum time to wait (in seconds). If specified as a negative number (which is the
      *                       default), it waits indefinitely until the child process exits.
@@ -749,6 +778,10 @@ class Coroutine
 
     /**
      * Wait for given signal(s) with a timeout.
+     *
+     * Please check documentation of method \Swoole\Coroutine\System::waitSignal() for more details.
+     *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
      *
      * @param int|array<int> $signals An integer or an array of integers representing the signal number(s).
      *                                Before Swoole 6.0.0, only integer is supported.

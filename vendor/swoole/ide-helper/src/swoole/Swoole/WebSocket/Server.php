@@ -12,6 +12,18 @@ namespace Swoole\WebSocket;
  * completed the handshake), "message" (a frame has arrived), and, optionally, "handshake" (to take over the handshake
  * yourself).
  *
+ * Since Swoole 6.2.7, a compressed message (see setting "websocket_compression") that would grow larger than setting
+ * "package_max_length" once decompressed is dropped instead of being passed to the "message" callback: a warning is
+ * written to Swoole's log, and the connection stays open. This protects the server from small messages that expand to
+ * a huge size when decompressed (a so-called "compression bomb").
+ *
+ * Since Swoole 6.2.7, frames are passed to the "message" callback only once the handshake response has been sent.
+ * Before, a frame that a client sent while a "handshake" callback was still running (e.g., one that yields with
+ * \Swoole\Coroutine::sleep()) could reach the "message" callback even when the callback rejected the handshake
+ * afterwards.
+ *
+ * This class is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+ *
  * @not-serializable Objects of this class cannot be serialized, unless PHP is compiled with Zend Thread Safety (ZTS)
  *                   enabled and Swoole is installed with the "--enable-swoole-thread" configuration option, in
  *                   which case they are serializable so that they can be handed over to worker threads.
@@ -37,8 +49,8 @@ class Server extends \Swoole\Http\Server
      *                   sending a message split into several frames.
      * @return bool Return TRUE on success, or FALSE when failed (e.g., the session doesn't exist, the connection is
      *              not an established WebSocket connection, the server is not running, or, since Swoole 6.2.4, a
-     *              control frame (close, ping, or pong) isn't marked final or carries more than 125 bytes of payload,
-     *              which the WebSocket protocol forbids).
+     *              control frame (close, ping, or pong) carries more than 125 bytes of payload, which the WebSocket
+     *              protocol forbids). A control frame is always sent marked final, whatever $flags says.
      * @see \Swoole\WebSocket\Server::disconnect()
      * @see \Swoole\WebSocket\Server::ping()
      * @see SWOOLE_WEBSOCKET_OPCODE_TEXT
@@ -59,7 +71,9 @@ class Server extends \Swoole\Http\Server
      * @param int $code Close status code telling the client why the connection is being closed. Swoole defines the
      *                  status codes of the WebSocket protocol as SWOOLE_WEBSOCKET_CLOSE_* constants.
      * @param string $reason A short, human-readable explanation of why the connection is being closed. It must not
-     *                       exceed 125 bytes; a longer reason makes the method fail with a warning raised and
+     *                       exceed 123 bytes (125 bytes before Swoole 6.3.0, which let the close frame go beyond the
+     *                       125-byte payload limit the WebSocket protocol sets for control frames, since the 2-byte
+     *                       status code counts too); a longer reason makes the method fail with a warning raised and
      *                       FALSE returned.
      * @return bool Return TRUE on success, or FALSE when failed (e.g., the session doesn't exist, or the server is not
      *              running).
@@ -118,9 +132,9 @@ class Server extends \Swoole\Http\Server
      * @param int $flags Frame flags, as a bitmask of the SWOOLE_WEBSOCKET_FLAG_* constants.
      * @return string The encoded frame. An empty string comes back when the frame can't be encoded, with a warning
      *                raised: e.g., when the opcode given is out of range, or (since Swoole 6.2.4) when a control frame
-     *                (close, ping, or pong) isn't marked final with SWOOLE_WEBSOCKET_FLAG_FIN or carries more than 125
-     *                bytes of payload, both of which the WebSocket protocol forbids; before 6.2.4, such a control frame
-     *                was encoded as is, although peers reject it.
+     *                (close, ping, or pong) carries more than 125 bytes of payload, which the WebSocket protocol
+     *                forbids; before 6.2.4, such a ping or pong frame was encoded as is, although peers reject it. A
+     *                control frame is always encoded marked final (SWOOLE_WEBSOCKET_FLAG_FIN), whatever $flags says.
      * @see \Swoole\WebSocket\Server::unpack()
      * @see \Swoole\WebSocket\Frame::pack()
      * @alias This method has an alias of \Swoole\WebSocket\Frame::pack().
@@ -132,14 +146,21 @@ class Server extends \Swoole\Http\Server
     /**
      * Decode a binary WebSocket frame back into a \Swoole\WebSocket\Frame object.
      *
+     * Since Swoole 6.1.0, a compressed frame (one with flag SWOOLE_WEBSOCKET_FLAG_RSV1 set) is decompressed, so
+     * property $data of the returned frame holds the original payload; when that fails (e.g., the payload isn't valid
+     * compressed data, or Swoole was built without zlib), FALSE is returned. Before Swoole 6.1.0, the payload was
+     * returned still compressed.
+     *
      * @param string $data The encoded frame to decode, as produced by method \Swoole\WebSocket\Server::pack().
      * @return Frame|false The decoded frame (a \Swoole\WebSocket\CloseFrame object when the data holds a close
      *                     frame), or FALSE when the data isn't a complete, well-formed WebSocket frame. Since Swoole
      *                     6.2.3, a control frame (close, ping, or pong) with the compression flag
      *                     SWOOLE_WEBSOCKET_FLAG_RSV1 set counts as malformed too, since control frames must never be
-     *                     compressed. Swoole itself declares the return type as \Swoole\WebSocket\Frame (that's what
-     *                     reflection reports), but the method does return FALSE in these cases, so the stub declares
-     *                     it as Frame|false.
+     *                     compressed. Since Swoole 6.3.0, so does a control frame that isn't marked final or carries
+     *                     more than 125 bytes of payload, both of which the WebSocket protocol forbids. Before Swoole
+     *                     6.3.0, Swoole declared the return type as \Swoole\WebSocket\Frame (that's what reflection
+     *                     reported), although the method returned FALSE in these cases; since 6.3.0, it's declared as
+     *                     Frame|false.
      * @see \Swoole\WebSocket\Server::pack()
      * @see \Swoole\WebSocket\Frame::unpack()
      * @see \Swoole\WebSocket\CloseFrame

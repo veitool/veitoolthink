@@ -117,9 +117,12 @@ class System
      * This method is a wrapper of the C function statvfs(3).
      *
      * @param string $path Path of any file or directory on the filesystem.
-     * @return array Returns an array with the following fields in it, mostly measured in filesystem blocks:
-     *               "bsize", "frsize", "blocks", "bfree", "bavail", "files", "ffree", "favail", "fsid", "flag", and "namemax".
-     *               For example, multiplying "bavail" by "frsize" gives the disk space (in bytes) available to unprivileged users.
+     * @return array|false Returns an array with the following fields in it, mostly measured in filesystem blocks:
+     *                     "bsize", "frsize", "blocks", "bfree", "bavail", "files", "ffree", "favail", "fsid", "flag", and
+     *                     "namemax". For example, multiplying "bavail" by "frsize" gives the disk space (in bytes)
+     *                     available to unprivileged users. Since Swoole 6.3.0, FALSE is returned when the information
+     *                     can't be retrieved (e.g., the path doesn't exist); before 6.3.0, an array of meaningless values
+     *                     was returned in that case, and the return type was declared as array.
      * @throws \ValueError When $path is an empty string or contains null bytes. (Before Swoole 6.2.1, such a path
      *                     was passed through to the underlying system call and simply produced no useful result;
      *                     since Swoole 6.2.1, it is rejected upfront with a \ValueError instead.)
@@ -127,7 +130,7 @@ class System
      * @see \Swoole\Coroutine::statvfs()
      * @alias This method has an alias of \Swoole\Coroutine::statvfs().
      */
-    public static function statvfs(string $path): array
+    public static function statvfs(string $path): array|false
     {
     }
 
@@ -194,6 +197,8 @@ class System
      * This method is a coroutine-friendly replacement of function \pcntl_wait(): the calling coroutine yields until a
      * child process (e.g., one created through class \Swoole\Process) exits, without blocking the process.
      *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
+     *
      * @param float $timeout The maximum time to wait (in seconds). If specified as a negative number (which is the
      *                       default), it waits indefinitely until a child process exits.
      * @return array|false Returns FALSE on failure (e.g., when there is no child process to wait for, or when no child
@@ -216,6 +221,8 @@ class System
      *
      * This method works the same way as method \Swoole\Coroutine\System::wait(), except that it waits for a specific
      * child process instead of any of them.
+     *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
      *
      * @param int $pid Process ID of the child process to wait for.
      * @param float $timeout The maximum time to wait (in seconds). If specified as a negative number (which is the
@@ -243,6 +250,8 @@ class System
      * each signal gets back the handler it had before the call (e.g., the one Swoole installs for SIGTERM in the worker
      * processes of a server); before 6.2.5, the signals were left with no handler at all once the method returned, even
      * one Swoole had been handling internally before the call.
+     *
+     * This method is not available in native Windows builds of Swoole, which Swoole supports since 6.3.0.
      *
      * @param int|array<int> $signals An integer or an array of integers representing the signal number(s).
      *                                Before Swoole 6.0.0, only integer is supported. Since Swoole 6.2.5, the whole list

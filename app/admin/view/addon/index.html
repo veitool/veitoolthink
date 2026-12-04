@@ -279,7 +279,7 @@ layui.use(function(){
     form.on('switch(addon-state-chang)',function(obj){
         var json = JSON.parse(decodeURIComponent($(this).data('json')));
         var state = obj.elem.checked ? 1 : 0;
-        admin.req(app_root + "state",{name:json.name,state:state},function(res){
+        admin.req(app_root + "state",{name:json.name,state:state,dev:json.dev || 0},function(res){
             addons = res.data.addons;
             layer.tips(res.msg,obj.othis,{time:2000});
             if(res.code == 1) admin.loadLeft();

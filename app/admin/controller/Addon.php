@@ -113,7 +113,7 @@ class Addon extends AdminBase
             Service::uninstall($d['name'], config('veitool.force',1));
             if($tables){
                 $prefix = env('database.prefix', 'vt_');
-                foreach($tables as $index => $table){
+                foreach($tables as $table){
                     if(!preg_match("/^{$prefix}{$d['name']}/", $table)) continue;
                     Db::execute("DROP TABLE IF EXISTS `{$table}`");
                 }
@@ -133,9 +133,10 @@ class Addon extends AdminBase
      */
     public function state()
     {
-        $d = $this->only(['name/*/a','@state/d']);
+        $d = $this->only(['name/*/a','@state/d','@dev/d']);
         try{
-            $action = $d['state'] ? 'enable' : 'disable';
+            $modes = $d['dev'] ? ['enableDev', 'disableDev'] : ['enable', 'disable'];
+            $action = $d['state'] ? $modes[0] : $modes[1];
             Service::$action($d['name'], config('veitool.force',1));
         }catch(AddonException $e){
             return $this->returnMsg($e->getMessage(),$e->getCode(),$e->getData());

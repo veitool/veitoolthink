@@ -449,6 +449,55 @@ class Service
     }
 
     /**
+     * 启用插件（开发模式：用于插件开发安装测试）
+     * @param   string   $name   插件名称
+     * @param   bool     $force  强制覆盖
+     * @return  bool
+     * @throws  Exception
+     */
+    public static function enableDev(string $name, bool $force = false)
+    {
+        self::check($name);
+        $addon = self::getAddonInstance($name);
+        Db::startTrans();
+        try{
+            $addon->install();
+            Db::commit();
+        }catch(Exception $e){
+            Db::rollback();
+            throw new Exception($e->getMessage());
+        }
+        self::importsql($name, true);
+        return self::enable($name, $force);
+    }
+
+    /**
+     * 禁用插件（开发模式：用于插件开发卸载数据、移回文件测试）
+     * @param   string   $name    插件名称
+     * @param   bool     $force   是否强制禁用
+     * @return  bool
+     * @throws  Exception
+     */
+    public static function disableDev(string $name, bool $force = false)
+    {
+        if(!$name || !is_dir(ADDON_PATH . $name)){
+            throw new Exception('Addon not exists');
+        }
+        $addon = self::getAddonInstance($name);
+        $addon->uninstall();
+        $tables = config('veitool.ddata', 1) ? self::getAddonTables($name) : [];
+        if($tables){
+            $prefix = env('database.prefix', 'vt_');
+            foreach($tables as $table){
+                if(!preg_match("/^{$prefix}{$name}/", $table)) continue;
+                Db::execute("DROP TABLE IF EXISTS `{$table}`");
+            }
+            Db::name('system_setting')->where('addon', $name)->delete();
+        }
+        return self::disable($name, $force);
+    }
+
+    /**
      * 解压插件到插件目录
      * @param   string   $name   插件名称
      * @return  string   返回插件目录地址

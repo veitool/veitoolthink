@@ -56,13 +56,14 @@ class Base extends Model
     /**
      * 获取单条数据
      * @param   string|array  $where  查询条件
-     * @param   string        $field  查询字段
+     * @param   string        $field  查询字段(含"|"分隔时后部分为排除字段)
      * @param   string|array  $order  排序
      * @return  object|null|array
      */
     public static function one(string|array $where = '', string $field = '*', string|array $order = [])
     {
-        return self::where($where)->field($field)->order($order)->find();
+        $field = explode('|',$field);
+        return self::where($where)->field($field[0])->withoutField($field[1] ?? '')->order($order)->find();
     }
 
     /**

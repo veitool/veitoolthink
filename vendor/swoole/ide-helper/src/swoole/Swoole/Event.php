@@ -19,6 +19,10 @@ class Event
      *
      * The event loop of the process is created implicitly when this method is called, if it doesn't exist yet.
      *
+     * Since Swoole 6.3.2, passing a value that isn't callable (and isn't null) as $read_callback or $write_callback
+     * makes this method throw a \Swoole\Exception without adding $fd to the event loop, even when $events doesn't need
+     * that callback. Before 6.3.2, the exception was thrown too, but $fd could still be added.
+     *
      * @param mixed $fd The descriptor to watch: an int file descriptor, a stream resource, or an object of class
      *                  \Swoole\Coroutine\Socket, \Swoole\Client, or \Swoole\Process (in which case the pipe of
      *                  the process is watched). When Swoole is compiled with sockets extension support (the
@@ -34,6 +38,7 @@ class Event
      *                   unrecognized $fd, a descriptor that is already being watched, an invalid $events value, or a
      *                   missing callback for one of the events in $events); an E_WARNING level error is thrown out as
      *                   well when the method fails.
+     * @throws \Swoole\Exception When $read_callback or $write_callback is neither callable nor null.
      * @alias This method has an alias function \swoole_event_add().
      * @see \swoole_event_add()
      * @see \Swoole\Event::set()
@@ -79,7 +84,11 @@ class Event
      *                    readability or writability.
      * @return bool Returns true on success. It returns false, with an E_WARNING level error thrown out, when the
      *              event loop doesn't exist, when $fd is unrecognized or not being watched, or when no callback is
-     *              available for one of the events in $events.
+     *              available for one of the events in $events. Since Swoole 6.3.1, the callbacks registered before
+     *              stay in use when the method fails; before 6.3.1, the callbacks passed in could replace them even
+     *              though the method failed.
+     * @throws \Swoole\Exception When $read_callback or $write_callback is neither callable nor null (checked only
+     *                           after $fd is found in the event loop).
      * @alias This method has an alias function \swoole_event_set().
      * @see \swoole_event_set()
      * @see \Swoole\Event::add()
@@ -199,6 +208,11 @@ class Event
      * no other callback runs, the code after this method isn't reached, and the script exits with the given status
      * after its shutdown functions have run. Before 6.3.0, such an exit() ended only that callback, and the event loop
      * and the rest of the script carried on. Inside a coroutine, exit() throws a \Swoole\ExitException instead.
+     *
+     * Since Swoole 6.3.2, descriptors still registered through method add() when the event loop is destroyed (e.g.,
+     * after method exit() stopped it) are released along with it, and so is the callback set through method cycle();
+     * adding the same descriptor to a new event loop later works. Before 6.3.2, they were never released, so a later
+     * add() call for the same descriptor failed with warning "already exist" and FALSE returned.
      *
      * @alias This method has an alias function \swoole_event_wait().
      * @see \swoole_event_wait()

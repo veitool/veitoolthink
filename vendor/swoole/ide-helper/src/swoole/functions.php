@@ -63,6 +63,9 @@ function swoole_async_dns_lookup_coro(string $domain_name, float $timeout = 60, 
  * \Swoole\Exception is thrown (before 6.3.0, a fatal error was raised instead). Since Swoole 6.3.0, an invalid
  * setting (e.g., a size string that can't be parsed) throws a \Swoole\Exception as well.
  *
+ * In a multithreaded program (see \Swoole\Thread), only the main thread can change these settings: a call made from a
+ * child thread changes nothing and still returns TRUE.
+ *
  * Besides the settings listed below, this function also accepts the global settings and the asynchronous I/O settings
  * shared with method \Swoole\Coroutine::set(), e.g., "log_file", "log_level", "dns_server", "socket_timeout",
  * "aio_core_worker_num", and "aio_worker_num".
@@ -131,6 +134,8 @@ function swoole_coroutine_create(callable $func, ...$params): int|false
  *   echo '2';
  * });
  * ```
+ *
+ * It must be called inside a coroutine; otherwise a fatal error is raised.
  *
  * @param callable $callback The callback function to be deferred.
  * @alias This function has an alias function \defer() and an alias method \Swoole\Coroutine::defer().
@@ -288,6 +293,10 @@ function swoole_get_local_mac(): array
  * Swoole's own error codes (the SWOOLE_ERROR_* constants) always gets Swoole's error message, even when $error_type is
  * left as SWOOLE_STRERROR_SYSTEM.
  *
+ * Since Swoole 6.3.2, in native Windows builds (supported since 6.3.0), a Windows Sockets (Winsock) error code from
+ * 10004 to 10071 gets the matching Windows error message in the same way, instead of the generic system message,
+ * which doesn't know these codes.
+ *
  * @param int $errno Error code.
  * @param int $error_type Error type. There are four types of error messages:
  *                        - SWOOLE_STRERROR_SYSTEM: Generic system error message.
@@ -297,6 +306,7 @@ function swoole_get_local_mac(): array
  * @return string Return the error message corresponding to the error code.
  * @see swoole_last_error()
  * @see \Swoole\Server::getLastError()
+ * @see https://learn.microsoft.com/en-us/windows/win32/winsock/windows-sockets-error-codes-2 Winsock error codes
  */
 function swoole_strerror(int $errno, int $error_type = SWOOLE_STRERROR_SYSTEM): string
 {
@@ -390,9 +400,10 @@ function swoole_hashcode(string $data, int $type = 0): int|false
  * 3. method \Swoole\Coroutine\Http\Client::addFile(): when no content type is passed to the method, the MIME type of
  *    the file being uploaded is used as the content type of that part of the request.
  *
- * @param string $suffix The file name suffix, without a leading dot, e.g., "json". It has to be given in lower case:
- *                       lookups lowercase the suffix taken from the file name, so a suffix registered in upper case
- *                       is never matched.
+ * @param string $suffix The file name suffix, without a leading dot, e.g., "json". Since Swoole 6.3.2, it's
+ *                       case-insensitive: it's lowercased before being registered, the same way lookups lowercase
+ *                       the suffix taken from the file name. Before 6.3.2, it had to be given in lower case, since a
+ *                       suffix registered in upper case was never matched.
  * @param string $mime_type The MIME type of the suffix, e.g., "application/json".
  * @return bool Returns TRUE when the MIME type is added, FALSE when the suffix is registered already. Use function
  *              swoole_mime_type_set() instead to overwrite an existing entry.
@@ -409,7 +420,8 @@ function swoole_mime_type_add(string $suffix, string $mime_type): bool
 /**
  * Sets the MIME type of a file name suffix, overwriting the existing entry if there is one.
  *
- * @param string $suffix The file name suffix, without a leading dot, e.g., "json". It has to be given in lower case.
+ * @param string $suffix The file name suffix, without a leading dot, e.g., "json". Since Swoole 6.3.2, it's
+ *                       case-insensitive (before 6.3.2, it had to be given in lower case).
  * @param string $mime_type The MIME type of the suffix, e.g., "application/json".
  * @see swoole_mime_type_add() Description of the list of MIME types managed by the swoole_mime_type_*() functions.
  * @since 4.5.0
@@ -433,7 +445,8 @@ function swoole_mime_type_exists(string $filename): bool
 /**
  * Removes a file name suffix and its MIME type from the list.
  *
- * @param string $suffix The file name suffix, without a leading dot, e.g., "json". It has to be given in lower case.
+ * @param string $suffix The file name suffix, without a leading dot, e.g., "json". Since Swoole 6.3.2, it's
+ *                       case-insensitive (before 6.3.2, it had to be given in lower case to match a registered entry).
  * @return bool Returns TRUE on success, FALSE when the suffix is not on the list.
  * @see swoole_mime_type_add() Description of the list of MIME types managed by the swoole_mime_type_*() functions.
  * @since 4.5.0
@@ -676,6 +689,7 @@ function swoole_name_resolver_remove(NameResolver $ns): bool
  * @param int $events a SWOOLE_EVENT_READ or SWOOLE_EVENT_WRITE event, or both (SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE).
  * @return int|false Returns the file descriptor being watched on success, or false on failure (e.g. an unrecognized
  *                   $fd, a descriptor that is already being watched, or a missing callback for a requested event).
+ * @throws \Swoole\Exception When $read_callback or $write_callback is neither callable nor null.
  * @alias This function is an alias of method \Swoole\Event::add().
  * @see \Swoole\Event::add()
  */
@@ -710,6 +724,8 @@ function swoole_event_del(mixed $fd): bool
  *                    (SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE). Defaults to 0, which stops watching for both.
  * @return bool Returns true on success, or false on failure (e.g. the descriptor is not being watched, or a
  *              requested event has no matching callback set).
+ * @throws \Swoole\Exception When $read_callback or $write_callback is neither callable nor null (checked only
+ *                           after $fd is found in the event loop).
  * @alias This function is an alias of method \Swoole\Event::set().
  * @see \Swoole\Event::set()
  * @see swoole_event_add()
@@ -995,7 +1011,11 @@ function swoole_timer_clear(int $timer_id): bool
 /**
  * Clear all timers set in current process.
  *
- * @return bool Returns true on success, false on failure.
+ * Only timers created in PHP (via functions swoole_timer_tick() and swoole_timer_after()) are cleared; timers created
+ * internally by Swoole itself are left alone.
+ *
+ * @return bool Returns true on success, or false when no timer has ever been added in the current process (or thread),
+ *              i.e., the timer scheduler is not initialized.
  * @alias This function is an alias of method \Swoole\Timer::clearAll().
  * @see \Swoole\Timer::clearAll()
  */

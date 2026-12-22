@@ -50,6 +50,11 @@ class Socket
     /**
      * Error code of the last failed operation on the socket; 0 when the last operation succeeded.
      *
+     * In native Windows builds of Swoole (supported since 6.3.0), when PHP's sockets extension is loaded too, a few
+     * errors are reported with the Windows error numbers that extension uses for its SOCKET_E* constants, so this
+     * property can be compared with those constants: SOCKET_EINVAL, SOCKET_EBADF, SOCKET_ENOTCONN, SOCKET_ETIMEDOUT,
+     * and, since Swoole 6.3.2, SOCKET_ECONNREFUSED. Other errors keep Swoole's own error numbers.
+     *
      * @see \Swoole\Coroutine\Socket::$errMsg
      */
     public int $errCode = 0;
@@ -630,11 +635,20 @@ class Socket
      * Since Swoole 6.2.6, the underlying file descriptor is released as soon as the socket is closed: a listening
      * socket frees its port right away (so it can be listened on again), and a socket bound to a Unix socket file
      * removes that file. Before, the file descriptor was kept open until the socket object itself was destroyed.
+     * Since Swoole 6.3.2, the Unix socket file is removed only when the socket is closed in the process that bound it;
+     * before 6.3.2, closing a copy of the socket inherited by a child process (e.g., one started through class
+     * \Swoole\Process) removed the file as well.
      *
-     * @return bool Returns TRUE, including when the socket was already closed. In native Windows builds of Swoole
-     *              (supported since 6.3.0), the method first waits for the canceled operations of other coroutines to
-     *              finish, and returns FALSE (with properties $errCode and $errMsg updated accordingly) in the rare
-     *              case that this wait fails, e.g., because the event loop is shutting down.
+     * Since Swoole 6.3.1, the method waits until the canceled operations of other coroutines have finished and the
+     * socket is actually closed, on every platform (before 6.3.1, only native Windows builds waited). When several
+     * coroutines call this method at the same time, only the first call closes the socket and returns TRUE; the other
+     * calls wait for it to finish, then return FALSE with property $errCode set to SOCKET_EBADF.
+     *
+     * @return bool Returns TRUE when the socket gets closed. Since Swoole 6.3.1, FALSE is returned, with property
+     *              $errCode set to SOCKET_EBADF, when the socket was already closed (or was closed by a concurrent
+     *              call, see above); before 6.3.1, TRUE was returned in that case too. FALSE is also returned (with
+     *              properties $errCode and $errMsg updated accordingly) in the rare case that waiting for the canceled
+     *              operations fails, e.g., because the event loop is shutting down.
      * @see \Swoole\Coroutine\Client::exportSocket()
      * @see \Swoole\Process::exportSocket()
      */
@@ -681,7 +695,10 @@ class Socket
      *
      * @param resource $stream A PHP stream resource that wraps a socket.
      * @return Socket|false Returns a new \Swoole\Coroutine\Socket object on success, or FALSE if the given stream
-     *                      doesn't wrap a socket or its details can't be retrieved.
+     *                      doesn't wrap a socket or its details can't be retrieved. Since Swoole 6.3.1, FALSE is also
+     *                      returned, with a warning and function swoole_last_error() returning SOCKET_EBUSY, when PHP
+     *                      has already read data from the stream that hasn't been consumed yet (e.g., by \fgets()),
+     *                      since the new socket reads directly from the connection and that data would be lost.
      * @see \Swoole\Coroutine\Socket::export()
      * @since 5.0.0
      */

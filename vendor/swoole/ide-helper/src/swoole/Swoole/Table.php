@@ -27,9 +27,11 @@ namespace Swoole;
  *     \Swoole\Thread\Map, \Swoole\Thread\ArrayList, or \Swoole\Thread\Queue instead.
  *
  * Notes:
- *    - Don't delete rows while traversing a table. Deleting the row held in a main slot that has a hash conflict list
- *      moves the first row of that list into the main slot and frees the memory the moved row used to occupy, which
- *      in turn makes the traversal skip rows or return outdated data.
+ *    - Since Swoole 6.3.2, deleting the row a traversal is currently on (e.g., the key of the current foreach loop
+ *      iteration) is safe: the traversal goes on with the next row. Deleting several rows of the same hash conflict
+ *      list between two steps of a traversal can still make it skip rows, though. Before 6.3.2, deleting any row of a
+ *      hash conflict list while traversing the table could make the traversal skip rows or return outdated data,
+ *      since deleting a row moves the rows after it in the list one position forward.
  *
  * History Changes:
  *
@@ -152,7 +154,8 @@ class Table implements \Iterator, \Countable
      * This method must be called before method \Swoole\Table::create() is called; otherwise, a warning "unable to add
      * column after table has been created" is triggered and FALSE is returned.
      *
-     * @param string $name Column name.
+     * @param string $name Column name. Since Swoole 6.3.0, a name that is already taken by another column triggers a
+     *                     warning "column[...] already exists" and FALSE is returned.
      * @param int $type Must be one of the following constants: Table::TYPE_INT, Table::TYPE_FLOAT, or
      *                  Table::TYPE_STRING; any other value triggers a warning "unknown column type" and FALSE is
      *                  returned. A column of type Table::TYPE_INT takes sizeof(long) bytes in a row (8 bytes on the
@@ -219,7 +222,12 @@ class Table implements \Iterator, \Countable
      * "must call constructor first", which is printed as a fatal error and terminates the process (i.e., it can't be
      * caught).
      *
+     * Since Swoole 6.3.0, calling this method while the table is still converting the values passed to one of its
+     * methods (e.g., from the __toString() method of an object passed as a column value to method
+     * \Swoole\Table::set()) throws an \Error, and the table is kept.
+     *
      * @return bool returns TRUE all the time
+     * @throws \Error When the table is still converting the values passed to one of its methods (since Swoole 6.3.0).
      */
     public function destroy(): bool
     {
@@ -365,7 +373,8 @@ class Table implements \Iterator, \Countable
      * this method on the same key at the same time, exactly one of them gets the row. Note that the whole row is
      * deleted even when only one column is asked for through $field.
      *
-     * Like method \Swoole\Table::del(), don't call this method while traversing the table.
+     * Deleting a row with this method while traversing the table works the same way as with method
+     * \Swoole\Table::del(); please check that method for details.
      *
      * @param string $key The key of the row (1 to 63 bytes).
      * @param string|null $field The name of the column to return. When it doesn't match any column, FALSE is returned
@@ -387,20 +396,26 @@ class Table implements \Iterator, \Countable
     /**
      * Count the number of rows in the table.
      *
-     * Although not part of the declared signature, the underlying implementation also accepts an optional mode
-     * argument (e.g., $table->count(COUNT_RECURSIVE)): when constant COUNT_NORMAL (0, the default) is passed, the
-     * number of rows is returned; any other value (e.g., constant COUNT_RECURSIVE) makes the method return the
-     * number of rows multiplied by the number of columns, mimicking how PHP function \count() treats
-     * two-dimensional arrays. Note that PHP function \count() always calls this method without arguments, i.e.,
-     * \count($table, COUNT_RECURSIVE) still returns the number of rows only.
+     * When constant COUNT_NORMAL (0, the default) is passed as the mode, the number of rows is returned; any other
+     * value (e.g., constant COUNT_RECURSIVE) makes the method return the number of rows multiplied by the number of
+     * columns, mimicking how PHP function \count() treats two-dimensional arrays. Note that PHP function \count()
+     * always calls this method without arguments, i.e., \count($table, COUNT_RECURSIVE) still returns the number of
+     * rows only.
      *
+     * The signature of this method changed in Swoole 6.3.1. The method accepted the optional mode argument before
+     * 6.3.1 as well, but didn't declare it (so it couldn't be passed as a named argument):
+     *   - before: public function count(): int
+     *   - now:    public function count(int $mode = 0): int
+     *
+     * @param int $mode Either constant COUNT_NORMAL (0, the default) or any other value, such as constant
+     *                  COUNT_RECURSIVE; see above.
      * @return int Number of rows currently stored in the table. If the table hasn't been created yet or has been
      *             destroyed, 0 is returned.
      * @see \Countable::count()
      * @see https://www.php.net/manual/en/countable.count.php
      * {@inheritDoc}
      */
-    public function count(): int
+    public function count(int $mode = 0): int
     {
     }
 
@@ -410,9 +425,10 @@ class Table implements \Iterator, \Countable
      * Row level locking is in effect automatically when using this method, thus there is no need to use locks here
      * manually. Same for method \Swoole\Table::set() and \Swoole\Table::get().
      *
-     * Don't call this method while traversing the table: deleting the row held in a main slot that has a hash conflict
-     * list moves the first row of that list into the main slot and frees the memory the moved row used to occupy,
-     * which in turn makes the traversal skip rows or return outdated data.
+     * Since Swoole 6.3.2, it's safe to call this method on the row a traversal of the table is currently on: the
+     * traversal goes on with the next row. Deleting several rows of the same hash conflict list between two steps of a
+     * traversal can still make it skip rows. Before 6.3.2, deleting any row of a hash conflict list while traversing the
+     * table could make the traversal skip rows or return outdated data.
      *
      * @param string $key The key of the row (1 to 63 bytes; see method \Swoole\Table::set()).
      * @return bool Returns TRUE on success, FALSE if the key doesn't exist.
@@ -428,8 +444,8 @@ class Table implements \Iterator, \Countable
     /**
      * Delete a row from the table.
      *
-     * This method is an alias of method \Swoole\Table::del(); please check that method for details, including a
-     * warning about deleting rows while traversing the table.
+     * This method is an alias of method \Swoole\Table::del(); please check that method for details, including what
+     * happens when rows are deleted while traversing the table.
      *
      * @param string $key The key of the row (1 to 63 bytes; see method \Swoole\Table::set()).
      * @return bool Returns TRUE on success, FALSE if the key doesn't exist.
@@ -448,7 +464,8 @@ class Table implements \Iterator, \Countable
      * row in between. Only the columns listed in $expected are compared, the same way as in method
      * \Swoole\Table::cmpset().
      *
-     * Like method \Swoole\Table::del(), don't call this method while traversing the table.
+     * Deleting a row with this method while traversing the table works the same way as with method
+     * \Swoole\Table::del(); please check that method for details.
      *
      * @param string $key The key of the row (1 to 63 bytes).
      * @param array $expected The values the row must currently hold, keyed by column name. It must not be empty, and
@@ -506,22 +523,26 @@ class Table implements \Iterator, \Countable
      * Row level locking is in effect automatically when using this method, thus there is no need to use locks here
      * manually. Same for method \Swoole\Table::decr().
      *
-     * The signature of this method changed in Swoole 6.3.0 (only the return type declared by Swoole changed; FALSE was
-     * returned on failure before 6.3.0 all the same):
-     *   - before: public function incr(string $key, string $column, int|float $incrby = 1): int|float
-     *   - now:    public function incr(string $key, string $column, int|float $incrby = 1): int|float|false
+     * The signature of this method changed twice; neither change affects what the method accepts or returns at runtime:
+     *   - before 6.3.0: public function incr(string $key, string $column, int|float $incrby = 1): int|float
+     *   - 6.3.0:        public function incr(string $key, string $column, int|float $incrby = 1): int|float|false
+     *   - since 6.3.1:  public function incr(string $key, string $column, mixed $incrby = 1): int|float|false
+     * Swoole 6.3.0 added FALSE to the declared return type (FALSE was already returned on failure), and Swoole 6.3.1
+     * declared $incrby as mixed, since the method has always converted any value passed to it (e.g., numeric string
+     * "2").
      *
      * @param string $key The key of the row (1 to 63 bytes; see method \Swoole\Table::set()).
      * @param string $column Column name. The column must exist and must be of type Table::TYPE_INT or
      *                       Table::TYPE_FLOAT; otherwise, a warning ("column[...] does not exist" or "can't execute
      *                       'incr' on a string type column") is triggered, no column value is incremented, and FALSE
      *                       is returned.
-     * @param int|float $incrby The value to increment by. It's cast to an integer for columns of type Table::TYPE_INT,
-     *                          and to a float for columns of type Table::TYPE_FLOAT.
+     * @param mixed $incrby The value to increment by, normally an integer or a float. It's converted to an integer for
+     *                      columns of type Table::TYPE_INT, and to a float for columns of type Table::TYPE_FLOAT, the
+     *                      same way as (int) and (float) casts do; e.g., numeric string "2" is accepted as 2.
      * @return int|float|false The new value of the column, or FALSE on failure.
      * @see \Swoole\Table::decr()
      */
-    public function incr(string $key, string $column, int|float $incrby = 1): int|float|false
+    public function incr(string $key, string $column, mixed $incrby = 1): int|float|false
     {
     }
 
@@ -542,22 +563,26 @@ class Table implements \Iterator, \Countable
      * Row level locking is in effect automatically when using this method, thus there is no need to use locks here
      * manually. Same for method \Swoole\Table::incr().
      *
-     * The signature of this method changed in Swoole 6.3.0 (only the return type declared by Swoole changed; FALSE was
-     * returned on failure before 6.3.0 all the same):
-     *   - before: public function decr(string $key, string $column, int|float $incrby = 1): int|float
-     *   - now:    public function decr(string $key, string $column, int|float $incrby = 1): int|float|false
+     * The signature of this method changed twice; neither change affects what the method accepts or returns at runtime:
+     *   - before 6.3.0: public function decr(string $key, string $column, int|float $incrby = 1): int|float
+     *   - 6.3.0:        public function decr(string $key, string $column, int|float $incrby = 1): int|float|false
+     *   - since 6.3.1:  public function decr(string $key, string $column, mixed $incrby = 1): int|float|false
+     * Swoole 6.3.0 added FALSE to the declared return type (FALSE was already returned on failure), and Swoole 6.3.1
+     * declared $incrby as mixed, since the method has always converted any value passed to it (e.g., numeric string
+     * "2").
      *
      * @param string $key The key of the row (1 to 63 bytes; see method \Swoole\Table::set()).
      * @param string $column Column name. The column must exist and must be of type Table::TYPE_INT or
      *                       Table::TYPE_FLOAT; otherwise, a warning ("column[...] does not exist" or "can't execute
      *                       'decr' on a string type column") is triggered, no column value is decremented, and FALSE
      *                       is returned.
-     * @param int|float $incrby The value to decrement by. It's cast to an integer for columns of type Table::TYPE_INT,
-     *                          and to a float for columns of type Table::TYPE_FLOAT.
+     * @param mixed $incrby The value to decrement by, normally an integer or a float. It's converted to an integer for
+     *                      columns of type Table::TYPE_INT, and to a float for columns of type Table::TYPE_FLOAT, the
+     *                      same way as (int) and (float) casts do; e.g., numeric string "2" is accepted as 2.
      * @return int|float|false The new value of the column, or FALSE on failure.
      * @see \Swoole\Table::incr()
      */
-    public function decr(string $key, string $column, int|float $incrby = 1): int|float|false
+    public function decr(string $key, string $column, mixed $incrby = 1): int|float|false
     {
     }
 
@@ -602,7 +627,10 @@ class Table implements \Iterator, \Countable
      *   - num: number of rows currently stored in the table (the same value as returned by method
      *     \Swoole\Table::count()).
      *   - conflict_count: number of times a new row had to be appended to a conflict list because its key was hashed
-     *     to an occupied slot.
+     *     to an occupied slot. Since Swoole 6.3.2, a row is counted only once it's actually appended: an attempt that
+     *     fails because the memory reserved for hash conflicts is used up isn't counted, and doesn't raise
+     *     conflict_max_level either. Before 6.3.2, such failed attempts made by methods \Swoole\Table::set(),
+     *     \Swoole\Table::incr(), and \Swoole\Table::decr() were counted.
      *   - conflict_max_level: high water mark of the hash conflict depth, i.e., the highest number of rows ever
      *     chained after a main slot. The value is only ever raised while rows are inserted; deleting rows doesn't
      *     lower it.
@@ -616,12 +644,11 @@ class Table implements \Iterator, \Countable
      *     lists.
      *   - total_slice_num: total number of slices in the memory pool holding the rows of the conflict lists.
      *
-     * This method reads the two slice counters from the memory pool that method \Swoole\Table::create() sets up,
-     * thus it must not be called before the table is created: doing so dereferences a memory pool that doesn't exist
-     * yet and crashes the process.
+     * Since Swoole 6.3.0, this method returns FALSE when called before the table is created. Before 6.3.0, it must not
+     * be called then: it read the two slice counters from a memory pool that didn't exist yet, and crashed the process.
      *
-     * @return array|false Return an array of stats information; Return FALSE if the table has been destroyed (via
-     *                     method \Swoole\Table::destroy()).
+     * @return array|false Return an array of stats information; Return FALSE if the table hasn't been created yet
+     *                     (since Swoole 6.3.0) or has been destroyed (via method \Swoole\Table::destroy()).
      * @since 4.8.0
      */
     public function stats(): array|false

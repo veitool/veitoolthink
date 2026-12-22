@@ -351,7 +351,15 @@ class Server
     /**
      * Constructor of the Swoole Server class.
      *
+     * NOTE: the method signature published by Swoole declares parameter $host with a default value of '0.0.0.0', but the
+     * constructor actually requires it; the signature declared here reflects the actual behavior. Earlier versions of
+     * this stub followed the published signature:
+     *   - before: public function __construct(string $host = '0.0.0.0', int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
+     *   - now:    public function __construct(string $host, int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
+     *
      * @param string $host IP address of the network socket, or path of the UNIX domain socket bound to the primary port. For details, please check property \Swoole\Server::$host.
+     *                     Omitting it throws an \ArgumentCountError.
+     *                     When it is "SYSTEMD" (case-insensitive) and $port is 0, the server listens on the sockets handed over by systemd socket activation instead (an \Error is thrown if there are none).
      * @param int $port The primary port of the server.
      *                  - If 0 is passed, a random (ephemeral) port will be assigned by the operating system. The port actually assigned is then accessible through property \Swoole\Server::$port.
      *                  - This parameter is ignored for UNIX domain socket (when parameter $sock_type is SWOOLE_SOCK_UNIX_STREAM or SWOOLE_SOCK_UNIX_DGRAM).
@@ -363,8 +371,9 @@ class Server
      * @throws Exception When called outside of PHP CLI mode, when a server is already running in the current
      *                   process, or when the server fails to listen on the given host and port.
      * @see \Swoole\Server::$mode
+     * @see https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html systemd socket activation
      */
-    public function __construct(string $host = '0.0.0.0', int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
+    public function __construct(string $host, int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
     {
     }
 
@@ -468,8 +477,8 @@ class Server
      * @return bool Returns true on success, or false on failure.
      * @see \Swoole\Server\Port::on()
      * @see \Swoole\Server::getCallback()
-     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server.cc#L53
-     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server_port.cc#L33
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.2/ext-src/swoole_server.cc#L54
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.2/ext-src/swoole_server_port.cc#L34
      */
     public function on(string $event_name, callable $callback): bool
     {
@@ -505,6 +514,13 @@ class Server
      * invalid settings raised a fatal error (E_ERROR) or a warning instead, and calling it after the server had been
      * started raised a warning with FALSE returned.
      *
+     * Since Swoole 6.3.1, settings "user", "group", and "chroot" are checked by this method, except on Windows: a
+     * user or group that doesn't exist, or a "chroot" path that isn't an existing directory, makes this method throw a
+     * \Swoole\Exception without applying any of the settings given. Likewise, a "task_tmpdir" that isn't an absolute
+     * path, can't be created, isn't a directory, or isn't writable makes this method emit a warning and return FALSE
+     * before applying any of the settings given; before 6.3.1, such a "task_tmpdir" was reported with a warning, and
+     * the other settings were applied anyway.
+     *
      * Since Swoole 6.3.0, setting "service_name" makes the server register itself under that name with a service
      * registry through a name resolver (e.g., \Swoole\NameResolver\Consul or \Swoole\NameResolver\Nacos) once it
      * starts, keep the registration alive with periodic heartbeats, and remove it when the server shuts down. Related
@@ -532,7 +548,8 @@ class Server
      *              "package_length_func" given in such a call from a worker thread is still registered for the primary
      *              port, since each worker thread needs its own copy of that callback. Since Swoole 6.3.0, FALSE is
      *              also returned when setting "document_root" names a directory that doesn't exist (a warning is
-     *              emitted); before 6.3.0, such a setting was ignored with the same warning.
+     *              emitted); before 6.3.0, such a setting was ignored with the same warning. Since Swoole 6.3.1,
+     *              FALSE is also returned when setting "task_tmpdir" is invalid (see above).
      * @throws \Swoole\Exception When a setting is invalid, or when the server has already been started (since Swoole 6.3.0).
      * @see \Swoole\Server::$setting
      * @see \Swoole\Server\Port::set()
@@ -618,9 +635,14 @@ class Server
      * it keeps writing until the whole payload has been handed over to the operating system. It can be used in the
      * SWOOLE_BASE mode only, and only in event worker processes.
      *
+     * Since Swoole 6.3.1, this method also fails in the SWOOLE_THREAD mode (with a warning), and when data sent
+     * earlier through method \Swoole\Server::send() is still waiting in the send buffer of the connection, so that
+     * the data never overtakes what was sent before it. In both cases, function swoole_last_error() returns
+     * SWOOLE_ERROR_OPERATION_NOT_SUPPORT; use method \Swoole\Server::send() instead.
+     *
      * @param int $conn_fd Session ID of the connection.
      * @param string $send_data The data to send. It must not be empty.
-     * @return bool Returns true on success. Returns false on failure, e.g., the data given is empty, the connection does not exist, or the method is used in the SWOOLE_PROCESS mode or in a task worker process.
+     * @return bool Returns true on success. Returns false on failure, e.g., the data given is empty, the connection does not exist, or the method is used in the SWOOLE_PROCESS mode or in a task worker process (since Swoole 6.3.1, also in the SWOOLE_THREAD mode, or when earlier data is still queued; see above).
      * @see \Swoole\Server::send()
      * @see SWOOLE_BASE
      */
@@ -635,7 +657,8 @@ class Server
      * @return bool Returns true if the connection exists, or false if the connection does not exist or has been
      *              closed. Since Swoole 6.1.2, false is also returned while the connection is still in the process of
      *              being closed (previously, true was returned until the connection was fully closed). False is also
-     *              returned (with a warning) when the server is not running.
+     *              returned for an SSL connection whose SSL handshake hasn't been completed yet, and (with a warning)
+     *              when the server is not running.
      * @alias This method has an alias of \Swoole\Server::exist().
      * @see \Swoole\Server::exist()
      */
@@ -650,7 +673,8 @@ class Server
      * @return bool Returns true if the connection exists, or false if the connection does not exist or has been
      *              closed. Since Swoole 6.1.2, false is also returned while the connection is still in the process of
      *              being closed (previously, true was returned until the connection was fully closed). False is also
-     *              returned (with a warning) when the server is not running.
+     *              returned for an SSL connection whose SSL handshake hasn't been completed yet, and (with a warning)
+     *              when the server is not running.
      * @alias Alias of method \Swoole\Server::exists().
      * @see \Swoole\Server::exists()
      */
@@ -863,14 +887,25 @@ class Server
      * swoole_last_error() returning SWOOLE_ERROR_TASK_DISPATCH_FAIL (this was already the case inside a coroutine,
      * through method taskCo()).
      *
+     * Since Swoole 6.3.1, when this method is called inside a coroutine, a task whose result arrives but can't be
+     * unserialized (a warning is emitted) gets false in the returned array as soon as that result arrives; before
+     * 6.3.1, it was treated as unfinished until the timeout was exceeded.
+     *
+     * When this method is called outside of a coroutine, the task workers save the results in a temporary file. Since
+     * Swoole 6.3.2, if a task worker fails to write a result to that file (e.g., because the disk is full), this method
+     * stops waiting and returns false, with function swoole_last_error() returning the error code of the failed write.
+     * Before 6.3.2, the task worker only raised a warning, and this method went on with whatever had been written to
+     * the file.
+     *
      * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023 (with more tasks, a warning is
      *                       raised and false is returned). Must not be empty.
      * @param float $timeout The maximum waiting time (in seconds) for the task results. Tasks still unfinished when it
      *                       is exceeded get false in the returned array, and their results are discarded once they
      *                       arrive.
      * @return mixed[]|false Return an array of task results, keyed like the $tasks array, or false on failure (e.g., the
-     *                       $tasks array is empty or has too many tasks, or none of the tasks could be dispatched). For
-     *                       details, please check the pseudocode included in this method.
+     *                       $tasks array is empty or has too many tasks, none of the tasks could be dispatched, or, since
+     *                       Swoole 6.3.2 and outside of a coroutine, a task result couldn't be saved). For details, please
+     *                       check the pseudocode included in this method.
      * @see \Swoole\Server::taskCo()
      * @see \Swoole\Server::taskwait()
      * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.
@@ -937,6 +972,10 @@ class Server
      * make this method return before all the other tasks had finished, leaving their results out, and the results of
      * tasks near the end of the $tasks array could be dropped with a warning.
      *
+     * Since Swoole 6.3.1, when this method is called inside a coroutine, a task whose result arrives but can't be
+     * unserialized (a warning is emitted) gets false in the returned array as soon as that result arrives; before
+     * 6.3.1, it was treated as unfinished until the timeout was exceeded.
+     *
      * @param mixed[] $tasks List of tasks to be dispatched. Maximum number of tasks: 1023 (with more tasks, a warning is
      *                       raised and false is returned). Must not be empty: an empty array makes this method return
      *                       false, with function swoole_last_error() returning SWOOLE_ERROR_TASK_DISPATCH_FAIL.
@@ -962,7 +1001,7 @@ class Server
      * the onTask event callback has the same effect as calling this method.
      *
      * When the server runs with option \Swoole\Constant::OPTION_TASK_ENABLE_COROUTINE enabled, this method can't be
-     * used; use method \Swoole\Server\Task::finish() instead.
+     * used (calling it raises a fatal error); use method \Swoole\Server\Task::finish() instead.
      *
      * @param mixed $data Serializable data of the task result.
      * @return bool Returns true on success, or false on failure.
@@ -1092,7 +1131,7 @@ class Server
      * @see \Swoole\Server::protect()
      * @see \Swoole\Constant::OPTION_HEARTBEAT_IDLE_TIME
      * @see \Swoole\Constant::OPTION_HEARTBEAT_CHECK_INTERVAL
-     * @see https://github.com/swoole/swoole-src/blob/v6.3.0/ext-src/swoole_server.cc#L3391 The actual default value of parameter $ifCloseConnection
+     * @see https://github.com/swoole/swoole-src/blob/v6.3.2/ext-src/swoole_server.cc#L3400 The actual default value of parameter $ifCloseConnection
      */
     public function heartbeat(bool $ifCloseConnection = false): array|false
     {
@@ -1130,7 +1169,9 @@ class Server
      *   - websocket_status: Status of the WebSocket connection (one of the SWOOLE_WEBSOCKET_STATUS_* constants).
      *     Optional; included only when the WebSocket protocol is enabled on the port the connection is on.
      *   - ssl_client_cert: The client-side SSL certificate in PEM format. Optional; included only when the client sends
-     *     one, and only in the process where the certificate was received.
+     *     one and option \Swoole\Constant::OPTION_SSL_CLIENT_CERT_FILE is set on the port. Since Swoole 6.3.2, it's
+     *     included in every event worker process; before 6.3.2, it was included only in the event worker process that
+     *     received the connection's connect event (the one where the onConnect callback runs).
      *
      * @param int $fd Session ID of the connection.
      * @param int $reactor_id This parameter is accepted for backward compatibility only; it is not used at all.
@@ -1284,7 +1325,14 @@ class Server
      *
      * The command must have been registered through method \Swoole\Server::addCommand() before the server started.
      * This method must be called inside a coroutine; the current coroutine is suspended until the response of the
-     * command arrives.
+     * command arrives. Since Swoole 6.3.1, when that coroutine is canceled (see method \Swoole\Coroutine::cancel())
+     * or the server shuts down while waiting, false is returned, with function swoole_last_error() returning
+     * SWOOLE_ERROR_CO_CANCELED.
+     *
+     * Since Swoole 6.3.1, in the SWOOLE_THREAD mode, this method can only be called from the master thread (otherwise
+     * swoole_last_error() returns SWOOLE_ERROR_SERVER_UNRELATED_THREAD), and only with SWOOLE_SERVER_COMMAND_MASTER as
+     * the target process type (otherwise swoole_last_error() returns SWOOLE_ERROR_OPERATION_NOT_SUPPORT); false is
+     * returned in both cases.
      *
      * @param string $name Name of the command to run.
      * @param int $process_id ID of the target process, e.g., a worker ID when the command runs in an event worker or a task worker process.
@@ -1311,6 +1359,10 @@ class Server
      *
      * Commands can be added to the master process, the manager process, or worker processes. Commands can only be added
      * before the server is started.
+     *
+     * Since Swoole 6.3.1, in the SWOOLE_THREAD mode, only commands for the master thread can be added: when parameter
+     * $accepted_process_types holds anything but SWOOLE_SERVER_COMMAND_MASTER, a warning is emitted and FALSE is
+     * returned, with function swoole_last_error() returning SWOOLE_ERROR_OPERATION_NOT_SUPPORT.
      *
      * @param string $name Name of the command.
      * @param int $accepted_process_types One or multiple types of processes. e.g., "SWOOLE_SERVER_COMMAND_EVENT_WORKER | SWOOLE_SERVER_COMMAND_TASK_WORKER". Reactor threads (SWOOLE_SERVER_COMMAND_REACTOR_THREAD) are not supported.
@@ -1364,11 +1416,13 @@ class Server
      *               - pipe_packet_msg_id: Internal counter of messages transferred between processes through pipes.
      *               - concurrency: Number of requests being processed at the moment.
      *               - session_round: Internal counter used to generate session IDs.
-     *               - min_fd: The smallest file descriptor among current active connections.
-     *               - max_fd: The largest file descriptor among current active connections. In SWOOLE_BASE mode, each
-     *               worker process keeps its own connections, so since Swoole 6.2.6 keys min_fd and max_fd report
-     *               the range of the current worker process's connections (before, all worker processes shared one
-     *               range, which could be wrong for any given worker process).
+     *               - min_fd: The lowest file descriptor in the range Swoole scans when walking through connections.
+     *               The range starts at a listening socket of the server, so this isn't necessarily the file
+     *               descriptor of an active connection.
+     *               - max_fd: The highest file descriptor in the range Swoole scans when walking through connections.
+     *               In SWOOLE_BASE mode, each worker process keeps its own connections, so since Swoole 6.2.6 keys
+     *               min_fd and max_fd report the range of the current worker process's connections (before, all
+     *               worker processes shared one range, which could be wrong for any given worker process).
      *               - coroutine_num: Number of active coroutines in the current process.
      *               - coroutine_peek_num: Peak number of coroutines in the current process.
      *               When called in a worker process, keys worker_request_count, worker_response_count,

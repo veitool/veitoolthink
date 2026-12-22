@@ -263,8 +263,12 @@ class Response
      * @param int $http_code HTTP status code. For an HTTP/1.x response, when no reason phrase is given, Swoole fills
      *                       in the standard phrase for the status codes it knows, and uses "<code> Unknown Status" for
      *                       any other code. For an HTTP/2 response, the status code is always sent as is.
-     * @param string $reason The reason phrase to be used with the provided status code. Optional.
-     * @return bool Return TRUE on success, or FALSE when failed (e.g., if the HTTP connection has been closed or detached).
+     * @param string $reason The reason phrase to be used with the provided status code. Optional. Since Swoole 6.3.2,
+     *                       a reason phrase holding a carriage return, line feed, or NUL character makes the method
+     *                       fail with a warning raised and FALSE returned, leaving the status code unchanged; before
+     *                       6.3.2, it was accepted and written into the status line as is.
+     * @return bool Return TRUE on success, or FALSE when failed (e.g., if the HTTP connection has been closed or
+     *              detached, or the reason phrase holds an invalid character).
      * @alias This method has an alias of \Swoole\Http\Response::setStatusCode().
      * @see \Swoole\Http\Response::setStatusCode()
      */
@@ -278,8 +282,12 @@ class Response
      * @param int $http_code HTTP status code. For an HTTP/1.x response, when no reason phrase is given, Swoole fills
      *                       in the standard phrase for the status codes it knows, and uses "<code> Unknown Status" for
      *                       any other code. For an HTTP/2 response, the status code is always sent as is.
-     * @param string $reason The reason phrase to be used with the provided status code. Optional.
-     * @return bool Return TRUE on success, or FALSE when failed (e.g., if the HTTP connection has been closed or detached).
+     * @param string $reason The reason phrase to be used with the provided status code. Optional. Since Swoole 6.3.2,
+     *                       a reason phrase holding a carriage return, line feed, or NUL character makes the method
+     *                       fail with a warning raised and FALSE returned, leaving the status code unchanged; before
+     *                       6.3.2, it was accepted and written into the status line as is.
+     * @return bool Return TRUE on success, or FALSE when failed (e.g., if the HTTP connection has been closed or
+     *              detached, or the reason phrase holds an invalid character).
      * @alias Alias of method \Swoole\Http\Response::status().
      * @see \Swoole\Http\Response::status()
      * @since 4.4.0
@@ -296,18 +304,27 @@ class Response
      * response body yourself to match the declared encoding. Before 6.1.5, automatic compression was skipped only
      * when the "Content-Encoding" header was set to an empty string.
      *
+     * The signature of this method changed in Swoole 6.3.1. It only declares what the method already accepted:
+     * Swoole stores the value as given and converts it to a string when sending the response, so an object with a
+     * __toString() method worked before 6.3.1 too.
+     *   - before: public function header(string $key, string|array $value, bool $format = true): bool
+     *   - now:    public function header(string $key, string|array|\Stringable $value, bool $format = true): bool
+     *
      * @param string $key Name of the header.
-     * @param string|array $value Value(s) of the header. When an array is given, the header is sent multiple times,
-     *                            once for each value in the array.
+     * @param string|array|\Stringable $value Value(s) of the header. When an array is given, the header is sent
+     *                                        multiple times, once for each value in the array.
      * @param bool $format Format (capitalize) the header name or leave it as is.
      *                     For example, HTTP header name "cOntent-tYpe" is converted to "Content-Type" by default.
      * @return bool Return TRUE on success; return FALSE when failed, e.g., when the header name is longer than 127
-     *              bytes or holds a carriage return or line feed character, or when the response has been finished or
-     *              detached already.
+     *              bytes, or when the response has been finished or detached already. Since Swoole 6.3.2, a header
+     *              name holding a carriage return, line feed, or NUL character is accepted here (TRUE is returned),
+     *              and the header is left out with a warning when the response is sent, the same way a header value
+     *              holding such a character has always been left out. Before 6.3.2, such a name made this method
+     *              fail with a warning raised and FALSE returned.
      * @alias This method has an alias of \Swoole\Http\Response::setHeader().
      * @see \Swoole\Http\Response::setHeader()
      */
-    public function header(string $key, string|array $value, bool $format = true): bool
+    public function header(string $key, string|array|\Stringable $value, bool $format = true): bool
     {
     }
 
@@ -319,19 +336,28 @@ class Response
      * response body yourself to match the declared encoding. Before 6.1.5, automatic compression was skipped only
      * when the "Content-Encoding" header was set to an empty string.
      *
+     * The signature of this method changed in Swoole 6.3.1. It only declares what the method already accepted:
+     * Swoole stores the value as given and converts it to a string when sending the response, so an object with a
+     * __toString() method worked before 6.3.1 too.
+     *   - before: public function setHeader(string $key, string|array $value, bool $format = true): bool
+     *   - now:    public function setHeader(string $key, string|array|\Stringable $value, bool $format = true): bool
+     *
      * @param string $key Name of the header.
-     * @param string|array $value Value(s) of the header. When an array is given, the header is sent multiple times,
-     *                            once for each value in the array.
+     * @param string|array|\Stringable $value Value(s) of the header. When an array is given, the header is sent
+     *                                        multiple times, once for each value in the array.
      * @param bool $format Format (capitalize) the header name or leave it as is.
      *                     For example, HTTP header name "cOntent-tYpe" is converted to "Content-Type" by default.
      * @return bool Return TRUE on success; return FALSE when failed, e.g., when the header name is longer than 127
-     *              bytes or holds a carriage return or line feed character, or when the response has been finished or
-     *              detached already.
+     *              bytes, or when the response has been finished or detached already. Since Swoole 6.3.2, a header
+     *              name holding a carriage return, line feed, or NUL character is accepted here (TRUE is returned),
+     *              and the header is left out with a warning when the response is sent, the same way a header value
+     *              holding such a character has always been left out. Before 6.3.2, such a name made this method
+     *              fail with a warning raised and FALSE returned.
      * @alias Alias of method \Swoole\Http\Response::header().
      * @see \Swoole\Http\Response::header()
      * @since 4.4.0
      */
-    public function setHeader(string $key, string|array $value, bool $format = true): bool
+    public function setHeader(string $key, string|array|\Stringable $value, bool $format = true): bool
     {
     }
 
@@ -342,6 +368,10 @@ class Response
      * they are also delivered for a response whose body was sent in pieces with method Response::write() and then
      * finished with an end() call carrying no content; before 6.2.5, the stream was marked as finished before the
      * trailers of such a response went out, so clients didn't see them.
+     *
+     * Since Swoole 6.3.2, a trailer field whose name or value holds a carriage return, line feed, or NUL character is
+     * left out with a warning when the trailers are sent (this method itself still returns TRUE for it); before
+     * 6.3.2, such a field was sent as is.
      *
      * @param string $key Name of the trailer field. It must be less than 128 bytes in length.
      * @param string|null $value Value of the trailer field. When NULL is given, the field is recorded without a value.
@@ -399,7 +429,7 @@ class Response
      *                       exceed 123 bytes (125 bytes before Swoole 6.3.0, which let the close frame go beyond the
      *                       125-byte payload limit the WebSocket protocol sets for control frames, since the 2-byte
      *                       status code counts too); a longer reason makes the method fail with a warning raised and
-     *                       FALSE returned.
+     *                       FALSE returned, without sending a close frame or closing the connection.
      * @return bool Return TRUE on success, or FALSE when failed (e.g., the connection is not a WebSocket connection,
      *              or the close frame could not be sent).
      * @see \Swoole\Http\Response::close()
@@ -417,9 +447,20 @@ class Response
      *
      * This method works only when the HTTP/2 protocol is used.
      *
+     * After the GOAWAY frame is sent, the server stops accepting new streams on the connection, and closes the
+     * connection once every stream still open on it has ended. Since Swoole 6.3.2, that's the case however a stream
+     * ends (e.g., also when the client resets it), and the connection is closed right away when no stream is open at
+     * all. Before 6.3.2, the connection was closed only when the last open stream finished with a response sent by
+     * method end() (or by the static file handler); when it ended any other way (e.g., with method sendfile(), or
+     * reset by the client), or when no stream was open at all, the connection stayed open.
+     *
      * @param int $error_code An HTTP2 error code that contains the reason for closing the connection. HTTP2 error codes are defined as SWOOLE_HTTP2_ERROR_* constants.
      * @param string $debug_data Additional debug data to send to the remote peer. Although Swoole declares this
-     *                           parameter as a non-nullable string, NULL is accepted at run time too.
+     *                           parameter as a non-nullable string, NULL is accepted at run time too. Since Swoole
+     *                           6.3.0, debug data that doesn't fit in a single frame of the largest size the client
+     *                           accepts (16,384 bytes unless the client allows more, of which the GOAWAY frame itself
+     *                           takes 8 bytes) makes the method fail with a warning raised and FALSE returned, without
+     *                           sending anything; before 6.3.0, such an oversized frame was sent anyway.
      * @return bool TRUE on success or FALSE on failure.
      * @see \Swoole\Coroutine\Http2\Client::goaway()
      */
@@ -435,7 +476,11 @@ class Response
      * is used. Call method Response::end() afterwards to finish the response.
      *
      * On an HTTP/2 connection, each call sends one DATA frame instead, since the HTTP/2 protocol has no chunked
-     * transfer encoding.
+     * transfer encoding. When called outside a coroutine (e.g., with server option "enable_coroutine" turned off),
+     * this method can't wait for the client to accept more data, so since Swoole 6.3.1 it either sends the whole
+     * chunk or returns FALSE without sending any part of it. When the client hasn't allowed enough data yet (HTTP/2
+     * flow control), FALSE is returned with swoole_last_error() reporting SWOOLE_ERROR_OUTPUT_SEND_YIELD, and the same
+     * chunk can safely be written again later. Inside a coroutine, the method waits for the client instead.
      *
      * Unlike method Response::end(), which sends the whole response body in one single write, this method allows
      * sending a response body of any size; each chunk itself is still subject to server option "buffer_output_size"
@@ -592,6 +637,10 @@ class Response
      * @throws \Swoole\Exception Since Swoole 6.3.0, when the \Swoole\Http\Request object given has no HTTP context
      *                           attached (e.g., it was created with the "new" operator instead of by Swoole), or when
      *                           only a session ID is given while no server is running in the current process.
+     *                           Since Swoole 6.3.1, also when the \Swoole\Http\Request object given is already
+     *                           bound to a Response object (e.g., by an earlier call to this method), with the
+     *                           exception code set to SWOOLE_ERROR_INVALID_PARAMS; before 6.3.1, the new Response
+     *                           object replaced the old one, which could crash the process later on.
      * @see \Swoole\Http\Response::detach()
      * @see \Swoole\Server::send()
      */
@@ -650,6 +699,15 @@ class Response
      * Since Swoole 6.3.0, a message sent in several frames whose combined size is larger than setting
      * "package_max_length" is rejected too: FALSE is returned, with function swoole_last_error() reporting
      * SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE.
+     *
+     * Since Swoole 6.3.2, a frame that sets a reserved header bit the connection didn't agree on is rejected as well
+     * (FALSE is returned, with function swoole_last_error() reporting SWOOLE_ERROR_PROTOCOL_ERROR): bits RSV2 and RSV3
+     * are never accepted, and the bit marking a compressed message (RSV1) is accepted only on the first frame of a text
+     * or binary message, and only when compression ("permessage-deflate") was agreed on while upgrading the connection.
+     * A frame whose opcode the WebSocket protocol doesn't define is rejected the same way; before 6.3.2, it was
+     * returned as a Frame object. Also since 6.3.2, this kind of rejection (any malformed frame or message, including
+     * the cases above) closes the connection, so that no later frame is processed; before 6.3.2, the connection stayed
+     * open.
      *
      * @param float $timeout Timeout in seconds. -1 means never timeout; 0 means to use the default value of option "socket_read_timeout".
      * @return Frame|string|false

@@ -9,13 +9,13 @@ declare(strict_types=1);
  * source code (it kept reporting 60103, the value from Swoole 6.1.3), and Swoole 6.1.5 corrected it straight to
  * 60105. Keep this in mind when comparing against SWOOLE_VERSION_ID to detect Swoole 6.1.4.
  *
- * @see https://github.com/swoole/swoole-src/blob/v6.3.0/include/swoole_version.h#L26
+ * @see https://github.com/swoole/swoole-src/blob/v6.3.2/include/swoole_version.h#L26
  */
-define('SWOOLE_VERSION', '6.3.0');
-define('SWOOLE_VERSION_ID', 60300);
+define('SWOOLE_VERSION', '6.3.2');
+define('SWOOLE_VERSION_ID', 60302);
 define('SWOOLE_MAJOR_VERSION', 6);
 define('SWOOLE_MINOR_VERSION', 3);
-define('SWOOLE_RELEASE_VERSION', 0);
+define('SWOOLE_RELEASE_VERSION', 2);
 define('SWOOLE_EXTRA_VERSION', '');
 
 /*
@@ -148,7 +148,7 @@ define('SWOOLE_STRERROR_SWOOLE', 9);
  *   - 1001-1020: connection (session) and SSL errors.
  *   - 1201-1204: packet (protocol) errors.
  *   - 2001-2003: task errors.
- *   - 3001-3006: HTTP/2 protocol errors.
+ *   - 3001-3006 and 3008: HTTP/2 protocol errors.
  *   - 4001-4003: asynchronous I/O errors.
  *   - 5001: client errors.
  *   - 6001-6003: socket errors.
@@ -160,7 +160,7 @@ define('SWOOLE_STRERROR_SWOOLE', 9);
  * @see swoole_last_error()
  * @see swoole_strerror()
  * @see SWOOLE_STRERROR_SWOOLE
- * @see https://github.com/swoole/swoole-src/blob/v6.3.0/include/swoole_error.h#L23
+ * @see https://github.com/swoole/swoole-src/blob/v6.3.2/include/swoole_error.h#L23
  */
 // Common errors.
 define('SWOOLE_ERROR_MALLOC_FAIL', 501);
@@ -238,6 +238,7 @@ define('SWOOLE_ERROR_HTTP2_STREAM_NOT_FOUND', 3003);
 define('SWOOLE_ERROR_HTTP2_STREAM_IGNORE', 3004);
 define('SWOOLE_ERROR_HTTP2_SEND_CONTROL_FRAME_FAILED', 3005);
 define('SWOOLE_ERROR_HTTP2_INTERNAL_ERROR', 3006); // @since 6.1.0
+define('SWOOLE_ERROR_HTTP2_TOO_MANY_STREAMS', 3008); // @since 6.3.1
 // Asynchronous I/O errors.
 define('SWOOLE_ERROR_AIO_BAD_REQUEST', 4001);
 define('SWOOLE_ERROR_AIO_CANCELED', 4002);
@@ -1296,6 +1297,16 @@ define('SWOOLE_DISPATCH_FDMOD', 2);
 define('SWOOLE_DISPATCH_IDLE_WORKER', 3);
 define('SWOOLE_DISPATCH_IPMOD', 4);
 define('SWOOLE_DISPATCH_UIDMOD', 5);
+/*
+ * Despite its name, this constant doesn't select a dispatch mode of its own: a custom dispatch function is set through
+ * server setting "dispatch_func", which is used whatever the "dispatch_mode" setting is. Swoole keeps the constant only
+ * so that older code referring to it keeps working. Setting it as the server's "dispatch_mode" option makes the server
+ * hand each request to whichever worker process is idle, i.e., it behaves the same as SWOOLE_DISPATCH_IDLE_WORKER,
+ * except that since Swoole 6.3.1, datagrams (e.g., UDP packets) are dispatched as with SWOOLE_DISPATCH_FDMOD.
+ *
+ * @see SWOOLE_DISPATCH_IDLE_WORKER
+ * @see \Swoole\Server::set()
+ */
 define('SWOOLE_DISPATCH_USERFUNC', 6);
 /*
  * The dispatch mode this constant used to select was dropped from Swoole in version 5.0.3; only the constant itself is
@@ -1463,7 +1474,9 @@ define('SWOOLE_TIMER_MIN_MS', 1);
 define('SWOOLE_TIMER_MIN_SEC', 0.001);
 /*
  * The maximum number of milliseconds that can be used for time-related operations (e.g., timeout, time intervals, etc)
- * in Swoole. It equals to the maximum signed long integer that the system can hold, and it varies among different systems.
+ * in Swoole. Since Swoole 6.3.2, it equals PHP_INT_MAX on every system. Before 6.3.2, it was the largest value of the C
+ * type "long", which is the same as PHP_INT_MAX except in native Windows builds of Swoole 6.3.0 and 6.3.1, where it was
+ * 2147483647 (about 24.8 days).
  */
 define('SWOOLE_TIMER_MAX_MS', 9223372036854775807);
 /*

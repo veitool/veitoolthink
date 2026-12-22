@@ -79,6 +79,7 @@ final class Dumper
 				: '\u{' . strtoupper(ltrim(dechex(self::utf8Ord($m[0])), '0')) . '}'),
 			$s,
 		);
+		$escaped = str_replace(['/*(n*/', '/*(f*/', '/*(c*/'], ['/\x2A(n*/', '/\x2A(f*/', '/\x2A(c*/'], $escaped); // tags of Helpers::tagName()
 		return $s === str_replace('\\\\', '\\', $escaped)
 			? "'" . preg_replace('#\'|\\\(?=[\'\\\]|$)#D', '\\\$0', $s) . "'"
 			: '"' . addcslashes($escaped, '"$') . '"';
@@ -207,7 +208,7 @@ final class Dumper
 	private function dumpLiteral(Literal $var, int $level): string
 	{
 		$s = $var->formatWith($this);
-		$s = Nette\Utils\Strings::unixNewLines($s);
+		$s = str_replace(["\r\n", "\r"], "\n", $s);
 		$s = Nette\Utils\Strings::indent(trim($s), $level, $this->indentation);
 		return ltrim($s, $this->indentation);
 	}
@@ -262,7 +263,11 @@ final class Dumper
 	{
 		$pairs = [];
 		foreach ($args as $k => $v) {
-			$name = $named && !is_int($k) ? $k . ': ' : '';
+			$name = match (true) {
+				!$named || is_int($k) => '',
+				Helpers::isIdentifier($k) => $k . ': ',
+				default => throw new Nette\InvalidArgumentException("Value '$k' is not valid argument name."),
+			};
 			$pairs[] = $name . $this->dumpVar($v, [$args], 0, $column + strlen($name) + 1); // 1 = ) after args
 		}
 

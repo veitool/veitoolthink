@@ -38,12 +38,23 @@ class Request
      * It's NULL until the request headers have been parsed. Trailer fields at the end of a chunked request body are
      * not included: since Swoole 6.2.5, they are skipped while parsing the body; before 6.2.5, they were mixed in with
      * the regular headers.
+     *
+     * When a header is sent more than once, only its last value is kept for the common headers "host", "user-agent",
+     * "accept", "content-type", "content-length", "authorization", "connection", and "accept-encoding"; any other
+     * repeated header becomes an array of all its values, in the order received, e.g.,
+     * ```php
+     * $request->header['x-metadata']; // ['first', 'second']
+     * ```
+     * Since Swoole 6.3.2, HTTP/2 requests follow the same rule; before 6.3.2, only the last value of any repeated
+     * header was kept for them. Over HTTP/2, repeated "cookie" headers are joined into one string with "; " instead,
+     * and the ":authority" pseudo-header is exposed as "host". Since Swoole 6.3.2, ":authority" takes precedence over a
+     * "host" header sent in the same HTTP/2 request; before 6.3.2, whichever of the two came last was kept.
      */
     public ?array $header = null;
 
     /**
      * The trailer fields of the request: header fields sent by the client after the request body, as an array of field
-     * names (lowercase) mapping to values.
+     * names (lowercase) mapping to values (a field sent more than once maps to an array of its values).
      *
      * Only requests received over HTTP/2 can fill this property, when the client ends the request with a trailing
      * HEADERS frame (e.g., gRPC clients do). It's NULL otherwise. Trailer fields at the end of an HTTP/1.1 chunked
@@ -184,7 +195,7 @@ class Request
      *                       - 'parse_cookie' (boolean; default is TRUE): To parse the cookies or not.
      *                       - 'parse_body' (boolean; default is TRUE): To parse urlencoded form data in the request body (Content-Type "application/x-www-form-urlencoded") into property $post or not. Form fields submitted as "multipart/form-data" are parsed regardless of this option.
      *                       - 'parse_files' (boolean; default is TRUE): To restructure files uploaded under array-style field names (e.g., "files[]") into nested arrays in property $files (the way the superglobal $_FILES does) or not. Uploaded files are processed and listed in property $files either way.
-     *                       - 'upload_tmp_dir' (string; default is "/tmp"): The temporary directory to store the uploaded files.
+     *                       - 'upload_tmp_dir' (string): The temporary directory to store the uploaded files. Since Swoole 6.3.0, it defaults to PHP's own temporary directory (the one returned by function sys_get_temp_dir()); before 6.3.0, it defaulted to "/tmp".
      *                       - 'enable_compression' (boolean; default is TRUE if Swoole is installed with zlib/Brotli/zstd, otherwise FALSE): To enable HTTP compression or not.
      *                       - 'compression_level' (integer): Compression level. 1-9 are supported. The higher the level, the better the compression, but the more CPU it will consume. The default is 1. Like option 'enable_compression', this option is recognized only when Swoole is installed with zlib/Brotli/zstd.
      *                       - 'websocket_compression' (boolean; default is FALSE): To allow compressing data transferred over the WebSocket connection (once the request completes a WebSocket handshake) or not. This option exists only when Swoole is compiled with zlib support.
@@ -207,7 +218,11 @@ class Request
      *
      * @param string $data The raw HTTP request data (or a piece of it) to parse.
      * @return int|false Return the number of bytes successfully parsed; when the data given is malformed, this can be
-     *                   less than the length of the data. Return FALSE when the whole request has been received
+     *                   less than the length of the data. It's less as well when the data goes on past the end of the
+     *                   request (e.g., with the start of the next request on the same connection): parsing stops at
+     *                   the end of the request, and the remaining bytes are left for the caller to handle. Since
+     *                   Swoole 6.3.1, those remaining bytes aren't kept in the Request object; before 6.3.1, they were,
+     *                   so methods getContent() and getData() could return them as part of the request. Return FALSE when the whole request has been received
      *                   already, or when the method is called on a Request object that wasn't created by method
      *                   \Swoole\Http\Request::create().
      * @see \Swoole\Http\Request::isCompleted()

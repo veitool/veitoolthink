@@ -17,7 +17,8 @@ namespace Swoole\Thread;
  * \Swoole\Thread\* objects (e.g., \Swoole\Thread\Lock) are shared as they are; stream and socket resources/objects
  * are re-created in the reading thread from a duplicate of their file descriptor (a \Swoole\Thread\Error object is
  * read back instead when that fails); any other object is serialized when stored and unserialized when read, so it
- * must be serializable.
+ * must be serializable. Since Swoole 6.3.1, storing an array that contains itself (through a reference) throws a
+ * \ValueError, and the values already stored are left unchanged.
  *
  * This class is available only when PHP is compiled with Zend Thread Safety (ZTS) enabled and Swoole is installed with
  * the "--enable-swoole-thread" configuration option.
@@ -201,6 +202,9 @@ final class ArrayList implements \ArrayAccess, \Countable
      * floats, strings, and NULL can be compared with each other, plus booleans with NULL or with the same boolean;
      * when the list holds values that can't be compared this way (e.g., arrays, objects, or booleans next to numbers
      * or strings), an \Error ("Unsupported operand types") is thrown.
+     *
+     * Before Swoole 6.3.2, comparing NULL with a string went wrong, so sorting a list that held both NULL and strings
+     * could crash the process.
      *
      * @since 6.0.1
      * @pseudocode-included This is a built-in method in Swoole. The PHP code included inside this method is for explanation purpose only.

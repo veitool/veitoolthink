@@ -29,6 +29,7 @@ use PhpZip\Model\Extra\Fields\AsiExtraField;
 use PhpZip\Model\Extra\Fields\ExtendedTimestampExtraField;
 use PhpZip\Model\Extra\Fields\NtfsExtraField;
 use PhpZip\Model\Extra\Fields\OldUnixExtraField;
+use PhpZip\Model\Extra\Fields\UnicodeCommentExtraField;
 use PhpZip\Model\Extra\Fields\UnicodePathExtraField;
 use PhpZip\Model\Extra\Fields\WinZipAesExtraField;
 use PhpZip\Model\Extra\ZipExtraField;
@@ -249,9 +250,58 @@ class ZipEntry
         $newEntry = clone $this;
         $newEntry->setName($newName);
 
+        // The attributes contain the type and the permissions, they are reset
+        // only when a file becomes a directory or vice versa.
+        if ($newEntry->isDirectory === $this->isDirectory) {
+            $newEntry->externalAttributes = $this->externalAttributes;
+        }
+
         $newEntry->removeExtraField(UnicodePathExtraField::HEADER_ID);
 
         return $newEntry;
+    }
+
+    /**
+     * Replaces the raw header name with the value of the Info-ZIP Unicode Path extra field.
+     *
+     * Unlike {@see ZipEntry::rename()}, this method changes the entry in place, because
+     * the source data refers to this object, and keeps the external attributes.
+     *
+     * @internal
+     */
+    public function applyUnicodePath(string $unicodePath): void
+    {
+        $externalAttributes = $this->externalAttributes;
+        $this->setName($unicodePath);
+        $this->externalAttributes = $externalAttributes;
+
+        // The name is not limited to the old charset anymore, so the comment
+        // is written in UTF-8 too.
+        if (!StringUtil::isASCII($this->getComment())) {
+            $this->enableUtf8Name(true);
+        }
+
+        // The checksum in the extra field refers to the replaced name.
+        $this->removeExtraField(UnicodePathExtraField::HEADER_ID);
+    }
+
+    /**
+     * Replaces the raw comment with the value of the Info-ZIP Unicode Comment extra field.
+     *
+     * @internal
+     */
+    public function applyUnicodeComment(string $unicodeComment): void
+    {
+        // Both the name and the comment are written in UTF-8.
+        $this->setCharset(null);
+        $this->setComment($unicodeComment);
+
+        if (!StringUtil::isASCII($this->name)) {
+            $this->enableUtf8Name(true);
+        }
+
+        // The checksum in the extra field refers to the replaced comment.
+        $this->removeExtraField(UnicodeCommentExtraField::HEADER_ID);
     }
 
     /**
@@ -594,6 +644,19 @@ class ZipEntry
     }
 
     /**
+     * Sets the actual compression method of a WinZip AES entry that is read
+     * from an archive. The method may be unsupported, as for other entries.
+     *
+     * @internal
+     */
+    public function applyWinZipAesExtraField(WinZipAesExtraField $extraField): void
+    {
+        $this->compressionMethod = $extraField->getCompressionMethod();
+        $this->updateCompressionLevel();
+        $this->setEncryptionMethod($extraField->getEncryptionMethod());
+    }
+
+    /**
      * Get Unix Timestamp.
      */
     public function getTime(): int
@@ -636,11 +699,42 @@ class ZipEntry
     {
         if ($unixTimestamp !== self::UNKNOWN) {
             $this->setDosTime(DateTimeConverter::unixToMsDos($unixTimestamp));
+            $this->updateExtraFieldsTime($unixTimestamp);
         } else {
             $this->dosTime = 0;
         }
 
         return $this;
+    }
+
+    /**
+     * The modification time in the extra fields is more exact, and it is used
+     * instead of the DOS time.
+     */
+    private function updateExtraFieldsTime(int $unixTimestamp): void
+    {
+        // the Unix fields contain signed 32-bit values
+        $unixTime = $unixTimestamp <= 0x7FFFFFFF ? $unixTimestamp : null;
+
+        foreach ([$this->localExtraFields, $this->cdExtraFields] as $extraFields) {
+            $ntfsExtra = $extraFields->get(NtfsExtraField::HEADER_ID);
+
+            if ($ntfsExtra instanceof NtfsExtraField) {
+                $ntfsExtra->setModifyDateTime(new \DateTimeImmutable('@' . $unixTimestamp));
+            }
+
+            $extendedExtra = $extraFields->get(ExtendedTimestampExtraField::HEADER_ID);
+
+            if ($extendedExtra instanceof ExtendedTimestampExtraField) {
+                $extendedExtra->setModifyTime($unixTime);
+            }
+
+            $oldUnixExtra = $extraFields->get(OldUnixExtraField::HEADER_ID);
+
+            if ($oldUnixExtra instanceof OldUnixExtraField) {
+                $oldUnixExtra->setModifyTime($unixTime);
+            }
+        }
     }
 
     /**
@@ -882,6 +976,10 @@ class ZipEntry
         ZipEncryptionMethod::checkSupport($method);
         $this->encryptionMethod = $method;
 
+        if (!ZipEncryptionMethod::isWinZipAesMethod($method)) {
+            $this->removeExtraField(WinZipAesExtraField::HEADER_ID);
+        }
+
         $this->setEncrypted($this->encryptionMethod !== ZipEncryptionMethod::NONE);
         $this->extractVersion = self::UNKNOWN;
 
@@ -940,8 +1038,8 @@ class ZipEntry
                     // default is ZipCompressionLevel::NORMAL
             }
 
-            $this->generalPurposeBitFlags |= ($bit1 ? GeneralPurposeBitFlag::COMPRESSION_FLAG1 : 0);
-            $this->generalPurposeBitFlags |= ($bit2 ? GeneralPurposeBitFlag::COMPRESSION_FLAG2 : 0);
+            $this->setGeneralBitFlag(GeneralPurposeBitFlag::COMPRESSION_FLAG1, $bit1);
+            $this->setGeneralBitFlag(GeneralPurposeBitFlag::COMPRESSION_FLAG2, $bit2);
         }
     }
 
@@ -956,7 +1054,7 @@ class ZipEntry
         $this->setExternalAttributes(
             ($mode << 16)
             // MS-DOS read-only attribute
-            | (($mode & UnixStat::UNX_IWUSR) === 0 ? DosAttrs::DOS_HIDDEN : 0)
+            | (($mode & UnixStat::UNX_IWUSR) === 0 ? DosAttrs::DOS_READ_ONLY : 0)
             // MS-DOS directory flag
             | ($this->isDirectory() ? DosAttrs::DOS_DIRECTORY : DosAttrs::DOS_ARCHIVE)
         );

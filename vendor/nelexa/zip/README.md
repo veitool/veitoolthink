@@ -266,6 +266,15 @@ $extractOnlyFiles = [
 $zipFile = new \PhpZip\ZipFile();
 $zipFile->extractTo($toDirectory, $extractOnlyFiles);
 ```
+Limit the size and the number of extracted entries if the archive comes from an untrusted source.
+A small archive can contain a huge amount of data. There are no limits by default.
+If a limit is exceeded, `ZipException` is thrown before anything is extracted.
+```php
+$zipFile->extractTo($toDirectory, null, [
+    \PhpZip\Constants\ZipOptions::MAX_EXTRACTED_SIZE => 100 * 1024 * 1024, // bytes
+    \PhpZip\Constants\ZipOptions::MAX_EXTRACTED_ENTRIES => 1000,
+]);
+```
 #### Iterating entries
 `ZipFile` is an iterator.
 You can iterate over all entries in a `foreach` loop.
@@ -379,6 +388,7 @@ $zipFile->addFromString($entryName, $contents, \PhpZip\Constants\ZipCompressionM
 $zipFile->addFromString($entryName, $contents, \PhpZip\Constants\ZipCompressionMethod::DEFLATED); // Deflate compression
 $zipFile->addFromString($entryName, $contents, \PhpZip\Constants\ZipCompressionMethod::BZIP2); // BZIP2 compression
 ```
+If the method is not specified, it is chosen by the MIME type of the contents. This takes most of the time when many small files are added, so specify the method in this case: 5000 files of 700 bytes are added in 0.02 s instead of 1.7 s.
 ##### ZipFile::addFromStream
 Adds an entry from the stream to the ZIP archive.
 ```php

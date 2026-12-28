@@ -26,8 +26,10 @@ use PhpZip\IO\ZipReader;
 use PhpZip\IO\ZipWriter;
 use PhpZip\Model\Data\ZipFileData;
 use PhpZip\Model\Data\ZipNewData;
+use PhpZip\Model\Data\ZipSourceFileData;
 use PhpZip\Model\ImmutableZipContainer;
 use PhpZip\Model\ZipContainer;
+use PhpZip\Model\ZipData;
 use PhpZip\Model\ZipEntry;
 use PhpZip\Model\ZipEntryMatcher;
 use PhpZip\Util\FilesUtil;
@@ -60,6 +62,9 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'xpi' => 'application/x-xpinstall',
     ];
+
+    /** @var int setuid, setgid and world-write bits, which are cleared on extraction */
+    private const UNSAFE_PERMISSIONS = 06002;
 
     protected ZipContainer $zipContainer;
 
@@ -105,8 +110,12 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
                 throw new InvalidArgumentException($errorString, $errorNumber);
             }
         );
-        $handle = fopen($filename, 'rb');
-        restore_error_handler();
+
+        try {
+            $handle = fopen($filename, 'rb');
+        } finally {
+            restore_error_handler();
+        }
 
         return $this->openFromStream($handle, $options);
     }
@@ -290,6 +299,9 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
      *
      * Extract the complete archive or the given files to the specified destination.
      *
+     * The unix permissions stored in the archive are applied without the setuid,
+     * setgid and world-write bits.
+     *
      * @param string     $destDir          location where to extract the files
      * @param mixed      $entries          entries to extract (array, string or null)
      * @param array      $options          extract options
@@ -323,6 +335,8 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
 
         $defaultOptions = [
             ZipOptions::EXTRACT_SYMLINKS => false,
+            ZipOptions::MAX_EXTRACTED_SIZE => null,
+            ZipOptions::MAX_EXTRACTED_ENTRIES => null,
         ];
         /** @noinspection AdditionOperationOnArraysInspection */
         $options += $defaultOptions;
@@ -340,6 +354,14 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
             }
         }
 
+        $this->checkExtractionLimits(
+            $zipEntries,
+            $options[ZipOptions::MAX_EXTRACTED_SIZE],
+            $options[ZipOptions::MAX_EXTRACTED_ENTRIES]
+        );
+
+        $isSizeLimited = $options[ZipOptions::MAX_EXTRACTED_SIZE] !== null;
+
         if (empty($zipEntries)) {
             return $this;
         }
@@ -353,8 +375,10 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         $destDir = rtrim($destDir, '/\\');
 
         foreach ($zipEntries as $entryName => $entry) {
-            $unixMode = $entry->getUnixMode();
-            $entryName = FilesUtil::normalizeZipPath($entryName);
+            // The archive must not grant setuid, setgid or world-write permissions.
+            $unixMode = $entry->getUnixMode() & ~self::UNSAFE_PERMISSIONS;
+            // PHP converts a numeric array key to an integer
+            $entryName = FilesUtil::normalizeZipPath((string) $entryName);
             $file = $destDir . \DIRECTORY_SEPARATOR . $entryName;
 
             $extractedEntries[$file] = $entry;
@@ -402,8 +426,21 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
                 continue;
             }
 
+            // The reader does not exceed the declared size, but any stream that is
+            // available to an application may have been changed.
+            $mustCheckSize = $isSizeLimited
+                && (!$zipData instanceof ZipSourceFileData || $zipData->hasOpenedStream());
+
             if ($entry->isUnixSymlink()) {
-                $symlinks[$file] = $zipData->getDataAsString();
+                if ($mustCheckSize) {
+                    $targetStream = fopen('php://temp', 'w+b');
+                    self::copyDataOfExpectedSize($entry, $zipData, $targetStream);
+                    rewind($targetStream);
+                    $symlinks[$file] = stream_get_contents($targetStream);
+                    fclose($targetStream);
+                } else {
+                    $symlinks[$file] = $zipData->getDataAsString();
+                }
 
                 continue;
             }
@@ -422,12 +459,21 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
                     );
                 }
             );
-            $handle = fopen($file, 'w+b');
-            restore_error_handler();
 
             try {
-                $zipData->copyDataToStream($handle);
+                $handle = fopen($file, 'w+b');
+            } finally {
+                restore_error_handler();
+            }
+
+            try {
+                if ($mustCheckSize) {
+                    self::copyDataOfExpectedSize($entry, $zipData, $handle);
+                } else {
+                    $zipData->copyDataToStream($handle);
+                }
             } catch (ZipException $e) {
+                fclose($handle);
                 unlink($file);
 
                 throw $e;
@@ -447,27 +493,12 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
             }
         }
 
-        $allowSymlink = (bool) $options[ZipOptions::EXTRACT_SYMLINKS];
-        $destDirRealPath = realpath($destDir);
-
-        foreach ($symlinks as $linkPath => $target) {
-            if (
-                $allowSymlink
-                && \DIRECTORY_SEPARATOR !== '\\'
-                && ($destDirRealPath === false
-                    || !FilesUtil::isSymlinkTargetInsideRoot($target, $linkPath, $destDirRealPath))
-            ) {
-                // A symlink target that resolves outside the extraction
-                // directory is rejected (issue #101). The entry is skipped
-                // the same way as a failed symlink.
-                unset($extractedEntries[$linkPath]);
-                continue;
-            }
-
-            if (!FilesUtil::symlink($target, $linkPath, $allowSymlink)) {
-                unset($extractedEntries[$linkPath]);
-            }
-        }
+        $failedSymlinks = $this->extractSymlinks(
+            $symlinks,
+            $destDir,
+            (bool) $options[ZipOptions::EXTRACT_SYMLINKS]
+        );
+        $extractedEntries = array_diff_key($extractedEntries, $failedSymlinks);
 
         krsort($lastModDirs, \SORT_NATURAL);
 
@@ -478,6 +509,161 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         ksort($extractedEntries);
 
         return $this;
+    }
+
+    /**
+     * Checks the limits before anything is written to the disk. The declared sizes
+     * can be used, because an entry of an archive is never read beyond its declared
+     * size, and the size of new data is checked again when it is copied.
+     *
+     * @param ZipEntry[] $zipEntries
+     * @param mixed      $maxSize
+     * @param mixed      $maxEntries
+     *
+     * @throws ZipException if a limit is exceeded
+     */
+    private function checkExtractionLimits(array $zipEntries, $maxSize, $maxEntries): void
+    {
+        foreach ([
+            ZipOptions::MAX_EXTRACTED_SIZE => $maxSize,
+            ZipOptions::MAX_EXTRACTED_ENTRIES => $maxEntries,
+        ] as $option => $limit) {
+            if ($limit !== null && (!\is_int($limit) || $limit < 0)) {
+                throw new InvalidArgumentException(
+                    \sprintf('The option "%s" must be a non-negative integer or null.', $option)
+                );
+            }
+        }
+
+        if ($maxEntries !== null && \count($zipEntries) > $maxEntries) {
+            throw new ZipException(
+                \sprintf('The number of entries %d exceeds the limit of %d.', \count($zipEntries), $maxEntries)
+            );
+        }
+
+        if ($maxSize === null) {
+            return;
+        }
+
+        $remaining = $maxSize;
+
+        foreach ($zipEntries as $entry) {
+            if ($entry->isDirectory()) {
+                continue;
+            }
+            $size = self::getExpectedSize($entry);
+
+            // compare with the rest, because the sum of the sizes may overflow
+            if ($size > $remaining) {
+                throw new ZipException(
+                    \sprintf('The size of the extracted entries exceeds the limit of %d bytes.', $maxSize)
+                );
+            }
+            $remaining -= $size;
+        }
+    }
+
+    private static function getExpectedSize(ZipEntry $entry): int
+    {
+        $data = $entry->getData();
+
+        return $data instanceof ZipSourceFileData
+            ? $data->getUncompressedSize()
+            : max(0, $entry->getUncompressedSize());
+    }
+
+    /**
+     * Copies data from a stream or a file that may have grown since the size of
+     * the entry was determined.
+     *
+     * @param resource $outStream
+     *
+     * @throws ZipException if there is more data than expected
+     */
+    private static function copyDataOfExpectedSize(ZipEntry $entry, ZipData $data, $outStream): void
+    {
+        $stream = $data->getDataAsStream();
+
+        if (stream_get_meta_data($stream)['seekable']) {
+            rewind($stream);
+        }
+        $size = self::getExpectedSize($entry);
+
+        if ($size > 0) {
+            stream_copy_to_stream($stream, $outStream, $size);
+        }
+
+        if ((string) fread($stream, 1) !== '') {
+            throw new ZipException(
+                \sprintf('The size of entry "%s" has increased.', $entry->getName())
+            );
+        }
+    }
+
+    /**
+     * @param array<string, string> $symlinks link path => target
+     *
+     * @return array<string, string> symlinks that have not been created
+     */
+    private function extractSymlinks(array $symlinks, string $destDir, bool $allowSymlink): array
+    {
+        $failed = [];
+
+        if (!$allowSymlink || \DIRECTORY_SEPARATOR === '\\') {
+            foreach ($symlinks as $linkPath => $target) {
+                if (!FilesUtil::symlink($target, $linkPath, $allowSymlink)) {
+                    $failed[$linkPath] = $target;
+                }
+            }
+
+            return $failed;
+        }
+
+        // the decisions below must not be based on outdated paths
+        clearstatcache(true);
+        $destDirRealPath = realpath($destDir);
+
+        if ($destDirRealPath === false) {
+            return $symlinks;
+        }
+
+        // A symlink target that resolves outside the extraction directory is
+        // rejected (issue #101), the entry is skipped the same way as a failed
+        // symlink. A target may go through another link of the archive, so such
+        // a link waits until the path it depends on has been created.
+        $queue = array_keys($symlinks);
+        $waiting = [];
+
+        for ($i = 0; isset($queue[$i]); $i++) {
+            $linkPath = $queue[$i];
+            $target = $symlinks[$linkPath];
+
+            if (!FilesUtil::isSymlinkTargetInsideRoot($target, $linkPath, $destDirRealPath, $missingPath)) {
+                $failed[$linkPath] = $target;
+
+                if ($missingPath !== null) {
+                    $waiting[$missingPath][] = $linkPath;
+                }
+
+                continue;
+            }
+
+            if (!FilesUtil::symlink($target, $linkPath, $allowSymlink)) {
+                $failed[$linkPath] = $target;
+
+                continue;
+            }
+
+            unset($failed[$linkPath]);
+            $createdPath = realpath(\dirname($linkPath)) . strrchr($linkPath, '/');
+
+            if (isset($waiting[$createdPath])) {
+                array_push($queue, ...$waiting[$createdPath]);
+                unset($waiting[$createdPath]);
+            }
+        }
+
+        return $failed;
     }
 
     /**
@@ -724,30 +910,32 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         $entryName = $this->normalizeEntryName($entryName);
         $zipEntry = new ZipEntry($entryName);
         $fstat = fstat($stream);
+        $unixMode = $fstat !== false ? $fstat['mode'] : 0100644;
+        $length = $fstat !== false ? $fstat['size'] : 0;
 
-        if ($fstat !== false) {
-            $unixMode = $fstat['mode'];
-            $length = $fstat['size'];
+        if ($length <= 0 || !stream_get_meta_data($stream)['seekable']) {
+            // The size of pipes, sockets and compressed streams is unknown,
+            // and most of them can be read only once.
+            $stream = $this->copyStreamToTemp($stream, $entryName);
+            $length = fstat($stream)['size'];
 
-            if ($compressionMethod === null || $compressionMethod === ZipEntry::UNKNOWN) {
-                if ($length < 512) {
-                    $compressionMethod = ZipCompressionMethod::STORED;
-                } else {
-                    rewind($stream);
-                    $bufferContents = stream_get_contents($stream, min(1024, $length));
-                    rewind($stream);
-                    $mimeType = FilesUtil::getMimeTypeFromString($bufferContents);
-                    $compressionMethod = FilesUtil::isBadCompressionMimeType($mimeType)
-                        ? ZipCompressionMethod::STORED
-                        : ZipCompressionMethod::DEFLATED;
-                }
-                $zipEntry->setUncompressedSize($length);
+            if (($unixMode & UnixStat::UNX_IFMT) !== UnixStat::UNX_IFREG) {
+                $unixMode = 0100644;
             }
-        } else {
-            $unixMode = 0100644;
+        }
+        $zipEntry->setUncompressedSize($length);
 
-            if ($compressionMethod === null || $compressionMethod === ZipEntry::UNKNOWN) {
-                $compressionMethod = ZipCompressionMethod::DEFLATED;
+        if ($compressionMethod === null || $compressionMethod === ZipEntry::UNKNOWN) {
+            if ($length < 512) {
+                $compressionMethod = ZipCompressionMethod::STORED;
+            } else {
+                rewind($stream);
+                $bufferContents = stream_get_contents($stream, min(1024, $length));
+                rewind($stream);
+                $mimeType = FilesUtil::getMimeTypeFromString($bufferContents);
+                $compressionMethod = FilesUtil::isBadCompressionMimeType($mimeType)
+                    ? ZipCompressionMethod::STORED
+                    : ZipCompressionMethod::DEFLATED;
             }
         }
 
@@ -761,6 +949,47 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         $this->addZipEntry($zipEntry);
 
         return $this;
+    }
+
+    /**
+     * @param resource $stream
+     *
+     * @throws ZipException
+     *
+     * @return resource
+     */
+    private function copyStreamToTemp($stream, string $entryName)
+    {
+        if (stream_get_meta_data($stream)['seekable']) {
+            rewind($stream);
+        }
+
+        $tempStream = fopen('php://temp', 'w+b');
+        $emptyReads = 0;
+
+        while (!feof($stream)) {
+            $buffer = fread($stream, 8192);
+
+            // a non-blocking stream must not be polled forever
+            if ($buffer === false || ($buffer === '' && !feof($stream) && ++$emptyReads >= 100)) {
+                fclose($tempStream);
+
+                throw new ZipException(\sprintf('Cannot read the whole stream for entry "%s".', $entryName));
+            }
+
+            if ($buffer !== '') {
+                $emptyReads = 0;
+
+                if (fwrite($tempStream, $buffer) !== \strlen($buffer)) {
+                    fclose($tempStream);
+
+                    throw new ZipException(\sprintf('Cannot store the contents of entry "%s".', $entryName));
+                }
+            }
+        }
+        rewind($tempStream);
+
+        return $tempStream;
     }
 
     /**
@@ -1196,6 +1425,9 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
     /**
      * Delete entries by glob pattern.
      *
+     * The pattern must match the whole entry name, case-insensitively.
+     * An asterisk also matches "/".
+     *
      * @param string $globPattern Glob pattern
      *
      * @sse https://en.wikipedia.org/wiki/Glob_(programming) Glob pattern syntax
@@ -1205,7 +1437,7 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
         if (empty($globPattern)) {
             throw new InvalidArgumentException('The glob pattern is not specified');
         }
-        $globPattern = '~' . FilesUtil::convertGlobToRegEx($globPattern) . '~si';
+        $globPattern = '~\A(?:' . FilesUtil::convertGlobToRegEx($globPattern) . ')\z~si';
         $this->deleteFromRegex($globPattern);
 
         return $this;
@@ -1421,9 +1653,23 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
                 throw new InvalidArgumentException($errorString, $errorNumber);
             }
         );
-        $handle = fopen($tempFilename, 'w+b');
-        restore_error_handler();
-        $this->saveAsStream($handle);
+
+        try {
+            $handle = fopen($tempFilename, 'w+b');
+        } finally {
+            restore_error_handler();
+        }
+
+        try {
+            $this->saveAsStream($handle);
+        } catch (\Throwable $e) {
+            if (\is_resource($handle)) {
+                fclose($handle);
+            }
+            unlink($tempFilename);
+
+            throw $e;
+        }
 
         $reopen = false;
 
@@ -1778,7 +2024,7 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
      */
     public function offsetUnset($offset): void
     {
-        $this->deleteFromName($offset);
+        $this->deleteFromName((string) $offset);
     }
 
     /**
@@ -1804,7 +2050,7 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
      */
     public function offsetGet($offset): ?string
     {
-        return $this->getEntryContents($offset);
+        return $this->getEntryContents((string) $offset);
     }
 
     /**
@@ -1816,7 +2062,10 @@ class ZipFile implements \Countable, \ArrayAccess, \Iterator
      */
     public function key(): ?string
     {
-        return key($this->zipContainer->getEntries());
+        $key = key($this->zipContainer->getEntries());
+
+        // PHP converts a numeric array key to an integer
+        return $key === null ? null : (string) $key;
     }
 
     /**

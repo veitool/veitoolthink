@@ -2508,17 +2508,17 @@
         },
         {
             "name": "symfony/clock",
-            "version": "v7.4.21",
-            "version_normalized": "7.4.21.0",
+            "version": "v7.4.28",
+            "version_normalized": "7.4.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/clock.git",
-                "reference": "07437f612dca89c1894c1db04491002b1e798f03"
+                "reference": "7affa3edee44aea22594b46ddc530b490403e6f3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/clock/zipball/07437f612dca89c1894c1db04491002b1e798f03",
-                "reference": "07437f612dca89c1894c1db04491002b1e798f03",
+                "url": "https://api.github.com/repos/symfony/clock/zipball/7affa3edee44aea22594b46ddc530b490403e6f3",
+                "reference": "7affa3edee44aea22594b46ddc530b490403e6f3",
                 "shasum": ""
             },
             "require": {
@@ -2529,7 +2529,7 @@
             "provide": {
                 "psr/clock-implementation": "1.0"
             },
-            "time": "2026-10-12T14:31:36+00:00",
+            "time": "2026-12-15T21:53:05+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -2565,7 +2565,7 @@
                 "time"
             ],
             "support": {
-                "source": "https://github.com/symfony/clock/tree/v7.4.21"
+                "source": "https://github.com/symfony/clock/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -2663,17 +2663,17 @@
         },
         {
             "name": "symfony/finder",
-            "version": "v7.4.27",
-            "version_normalized": "7.4.27.0",
+            "version": "v7.4.28",
+            "version_normalized": "7.4.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/finder.git",
-                "reference": "96a6702a7a52b7c6d90788eb601f3741bbc494f3"
+                "reference": "ca7f7db9baee40f61e357d58eab4355cf39c84b3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/finder/zipball/96a6702a7a52b7c6d90788eb601f3741bbc494f3",
-                "reference": "96a6702a7a52b7c6d90788eb601f3741bbc494f3",
+                "url": "https://api.github.com/repos/symfony/finder/zipball/ca7f7db9baee40f61e357d58eab4355cf39c84b3",
+                "reference": "ca7f7db9baee40f61e357d58eab4355cf39c84b3",
                 "shasum": ""
             },
             "require": {
@@ -2682,7 +2682,7 @@
             "require-dev": {
                 "symfony/filesystem": "^6.4|^7.0|^8.0"
             },
-            "time": "2026-12-11T14:29:01+00:00",
+            "time": "2026-12-29T17:10:05+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -2710,7 +2710,7 @@
             "description": "Finds files and directories via an intuitive fluent interface",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/finder/tree/v7.4.27"
+                "source": "https://github.com/symfony/finder/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -3078,23 +3078,23 @@
         },
         {
             "name": "symfony/process",
-            "version": "v7.4.27",
-            "version_normalized": "7.4.27.0",
+            "version": "v7.4.28",
+            "version_normalized": "7.4.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/process.git",
-                "reference": "78d3d82468c38702c3ab14afdb5429cf24a5f7c4"
+                "reference": "1efae9c57f25ce878467ad841aef4ed690ab3cf0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/process/zipball/78d3d82468c38702c3ab14afdb5429cf24a5f7c4",
-                "reference": "78d3d82468c38702c3ab14afdb5429cf24a5f7c4",
+                "url": "https://api.github.com/repos/symfony/process/zipball/1efae9c57f25ce878467ad841aef4ed690ab3cf0",
+                "reference": "1efae9c57f25ce878467ad841aef4ed690ab3cf0",
                 "shasum": ""
             },
             "require": {
                 "php": ">=8.2"
             },
-            "time": "2026-12-15T16:27:27+00:00",
+            "time": "2026-12-29T10:06:00+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -3122,7 +3122,7 @@
             "description": "Executes commands in sub-processes",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/process/tree/v7.4.27"
+                "source": "https://github.com/symfony/process/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -3146,17 +3146,17 @@
         },
         {
             "name": "symfony/translation",
-            "version": "v7.4.27",
-            "version_normalized": "7.4.27.0",
+            "version": "v7.4.28",
+            "version_normalized": "7.4.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/translation.git",
-                "reference": "eb1d8e1e09af0885141e09032d7b252ba617d0cc"
+                "reference": "86fb81406cd056018614650ce7dcdfd6abd0c0de"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/translation/zipball/eb1d8e1e09af0885141e09032d7b252ba617d0cc",
-                "reference": "eb1d8e1e09af0885141e09032d7b252ba617d0cc",
+                "url": "https://api.github.com/repos/symfony/translation/zipball/86fb81406cd056018614650ce7dcdfd6abd0c0de",
+                "reference": "86fb81406cd056018614650ce7dcdfd6abd0c0de",
                 "shasum": ""
             },
             "require": {
@@ -3194,7 +3194,7 @@
                 "symfony/service-contracts": "^2.5|^3",
                 "symfony/yaml": "^6.4|^7.0|^8.0"
             },
-            "time": "2026-12-15T10:30:49+00:00",
+            "time": "2026-12-30T08:53:39+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -3225,7 +3225,7 @@
             "description": "Provides tools to internationalize your application",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/translation/tree/v7.4.27"
+                "source": "https://github.com/symfony/translation/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -3334,17 +3334,17 @@
         },
         {
             "name": "symfony/var-dumper",
-            "version": "v7.4.26",
-            "version_normalized": "7.4.26.0",
+            "version": "v7.4.28",
+            "version_normalized": "7.4.28.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/var-dumper.git",
-                "reference": "00202824a5ab9d2db841a6ead8b869f7692180b5"
+                "reference": "50ca3b302f49000cc22c079041b00169f9587ed6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/var-dumper/zipball/00202824a5ab9d2db841a6ead8b869f7692180b5",
-                "reference": "00202824a5ab9d2db841a6ead8b869f7692180b5",
+                "url": "https://api.github.com/repos/symfony/var-dumper/zipball/50ca3b302f49000cc22c079041b00169f9587ed6",
+                "reference": "50ca3b302f49000cc22c079041b00169f9587ed6",
                 "shasum": ""
             },
             "require": {
@@ -3362,7 +3362,7 @@
                 "symfony/uid": "^6.4|^7.0|^8.0",
                 "twig/twig": "^3.12|^4.0"
             },
-            "time": "2026-11-28T15:55:11+00:00",
+            "time": "2026-12-29T13:17:18+00:00",
             "bin": [
                 "Resources/bin/var-dump-server"
             ],
@@ -3400,7 +3400,7 @@
                 "dump"
             ],
             "support": {
-                "source": "https://github.com/symfony/var-dumper/tree/v7.4.26"
+                "source": "https://github.com/symfony/var-dumper/tree/v7.4.28"
             },
             "funding": [
                 {
@@ -3424,17 +3424,17 @@
         },
         {
             "name": "topthink/framework",
-            "version": "v8.1.4",
-            "version_normalized": "8.1.4.0",
+            "version": "v8.1.5",
+            "version_normalized": "8.1.5.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/top-think/framework.git",
-                "reference": "8e7b2b2364047cbf71a38c4e397a9ca0d4ef2b01"
+                "reference": "224ac7b372d2418913907e26341094b4e3715701"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/top-think/framework/zipball/8e7b2b2364047cbf71a38c4e397a9ca0d4ef2b01",
-                "reference": "8e7b2b2364047cbf71a38c4e397a9ca0d4ef2b01",
+                "url": "https://api.github.com/repos/top-think/framework/zipball/224ac7b372d2418913907e26341094b4e3715701",
+                "reference": "224ac7b372d2418913907e26341094b4e3715701",
                 "shasum": ""
             },
             "require": {
@@ -3457,7 +3457,7 @@
                 "mockery/mockery": "^1.2",
                 "phpunit/phpunit": "^9.5"
             },
-            "time": "2026-01-15T02:45:10+00:00",
+            "time": "2026-12-31T02:28:02+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -3489,7 +3489,7 @@
             ],
             "support": {
                 "issues": "https://github.com/top-think/framework/issues",
-                "source": "https://github.com/top-think/framework/tree/v8.1.4"
+                "source": "https://github.com/top-think/framework/tree/v8.1.5"
             },
             "install-path": "../topthink/framework"
         },

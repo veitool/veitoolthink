@@ -43,7 +43,7 @@ class App extends Container
      * 核心框架版本 
      * @deprecated 已经废弃 请改用version()方法
      */    
-    public const VERSION = '8.1.4';
+    public const VERSION = '8.1.5';
 
     /**
      * 应用调试模式
@@ -625,14 +625,22 @@ class App extends Container
     }
 
     /**
-     * 解析应用类的类名
+     * 解析应用类名（支持多模块）
      * @access public
      * @param string $layer 层名 controller model ...
      * @param string $name  类名
+     * @param string $module 模块名
      * @return string
      */
-    public function parseClass(string $layer, string $name): string
+    public function parseClass(string $layer, string $name, ?string $module = ''): string
     {
+        $module = $module ? $module . '\\' : '';
+        if ($this->config->get('route.multi_module')) {
+            // 多模块模式
+            $layer = $module . $layer;
+        } else {
+            $name  = $module . $name;
+        }
         $name  = str_replace(['/', '.'], '\\', $name);
         $array = explode('\\', $name);
         $class = Str::studly(array_pop($array));

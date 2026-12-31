@@ -462,10 +462,29 @@ class Route
     }
 
     /**
+     * 注册模块路由
+     * @access public
+     * @param string      $name       模块名称
+     * @param mixed       $route      分组路由
+     * @param bool|string $bindDomain 绑定域名
+     * @return RuleGroup
+     */
+    public function module(string $name, $route = null, bool | string $bindDomain = false): RuleGroup
+    {
+        if ($bindDomain) {
+            $group = $this->domain(is_string($bindDomain) ? $bindDomain : $name, $route);
+        } else {
+            $group = $this->group($name, $route);
+        }
+        
+        return $group->module($name);
+    }
+
+    /**
      * 注册路由分组
      * @access public
      * @param string|Closure $name  分组名称或者参数
-     * @param mixed           $route 分组路由
+     * @param mixed          $route 分组路由
      * @return RuleGroup
      */
     public function group(string | Closure $name, $route = null): RuleGroup

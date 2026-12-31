@@ -17,9 +17,6 @@ use ArrayAccess;
 use think\facade\Lang;
 use think\file\UploadedFile;
 use think\route\Rule;
-use think\traits\UrlHandler;
-use think\traits\DomainHandler;
-use think\traits\HttpMethodHandler;
 
 /**
  * 请求管理类
@@ -27,7 +24,6 @@ use think\traits\HttpMethodHandler;
  */
 class Request implements ArrayAccess
 {
-    use UrlHandler, DomainHandler, HttpMethodHandler;
     /**
      * 兼容PATH_INFO获取
      * @var array
@@ -40,7 +36,36 @@ class Request implements ArrayAccess
      */
     protected $varPathinfo = 's';
 
-    
+    /**
+     * 请求类型
+     * @var string
+     */
+    protected $varMethod = '_method';
+
+    /**
+     * 表单ajax伪装变量
+     * @var string
+     */
+    protected $varAjax = '_ajax';
+
+    /**
+     * 表单pjax伪装变量
+     * @var string
+     */
+    protected $varPjax = '_pjax';
+
+    /**
+     * 域名根
+     * @var string
+     */
+    protected $rootDomain = '';
+
+    /**
+     * 特殊域名根标识 用于识别com.cn org.cn 这种
+     * @var array
+     */
+    protected $domainSpecialSuffix = ['com', 'net', 'org', 'edu', 'gov', 'mil', 'co', 'info'];
+
     /**
      * HTTPS代理标识
      * @var string
@@ -59,8 +84,60 @@ class Request implements ArrayAccess
      */
     protected $proxyServerIpHeader = ['HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_CLIENT_IP', 'HTTP_X_CLIENT_IP', 'HTTP_X_CLUSTER_CLIENT_IP'];
 
-    
-    
+    /**
+     * 请求类型
+     * @var string
+     */
+    protected $method;
+
+    /**
+     * 域名（含协议及端口）
+     * @var string
+     */
+    protected $domain;
+
+    /**
+     * HOST（含端口）
+     * @var string
+     */
+    protected $host;
+
+    /**
+     * 子域名
+     * @var string
+     */
+    protected $subDomain;
+
+    /**
+     * 泛域名
+     * @var string
+     */
+    protected $panDomain;
+
+    /**
+     * 当前URL地址
+     * @var string
+     */
+    protected $url;
+
+    /**
+     * 基础URL
+     * @var string
+     */
+    protected $baseUrl;
+
+    /**
+     * 当前执行的文件
+     * @var string
+     */
+    protected $baseFile;
+
+    /**
+     * 访问的ROOT地址
+     * @var string
+     */
+    protected $root;
+
     /**
      * pathinfo
      * @var string
@@ -358,7 +435,7 @@ class Request implements ArrayAccess
      */
     public function subDomain(): string
     {
-        if ($this->subDomain === '') {
+        if (is_null($this->subDomain)) {
             // 获取当前主域名
             $rootDomain = $this->rootDomain();
 
@@ -591,6 +668,27 @@ class Request implements ArrayAccess
     }
 
     /**
+     * 获取当前请求URL的pathinfo信息(不含URL后缀)
+     * @access public
+     * @return string
+     */
+    public function path(): string
+    {
+        $pathinfo = $this->pathinfo();
+        $suffix   = $this->rule ? $this->rule->config('url_html_suffix') : 'html';
+
+        if (false === $suffix) {
+            return $pathinfo;
+        }
+
+        if ($suffix) {
+            return preg_replace('/\.(' . preg_quote(ltrim($suffix, '.'), '/') . ')$/i', '', $pathinfo);
+        }
+
+        return preg_replace('/\.' . preg_quote($this->ext(), '/') . '$/i', '', $pathinfo);
+    }
+
+    /**
      * 当前URL的访问后缀
      * @access public
      * @return string
@@ -687,8 +785,10 @@ class Request implements ArrayAccess
                     $this->method = 'POST';
                 }
                 unset($this->post[$this->varMethod]);
-            } elseif ($this->server('HTTP_X_HTTP_METHOD_OVERRIDE')) {
-                $this->method = strtoupper($this->server('HTTP_X_HTTP_METHOD_OVERRIDE'));
+            } elseif (($override = strtoupper((string) $this->server('HTTP_X_HTTP_METHOD_OVERRIDE')))
+                && in_array($override, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+                // 仅允许覆盖为标准请求方法，避免绕过基于请求方法的访问控制
+                $this->method = $override;
             } else {
                 $this->method = $this->server('REQUEST_METHOD') ?: 'GET';
             }
@@ -962,6 +1062,11 @@ class Request implements ArrayAccess
     {
         $contentType = $this->contentType();
         if ('application/x-www-form-urlencoded' == $contentType) {
+            // PHP 8.6 起 parse_str() 参数包含 NUL 字节会抛出 ValueError
+            // 这里保持 PHP 8.5 及之前的行为：在首个 NUL 字节处截断
+            if (false !== $pos = strpos($content, "\0")) {
+                $content = substr($content, 0, $pos);
+            }
             parse_str($content, $data);
             return $data;
         }
@@ -1473,7 +1578,7 @@ class Request implements ArrayAccess
             return true;
         } elseif ('443' == $this->server('SERVER_PORT')) {
             return true;
-        } elseif ('https' == $this->server('HTTP_X_FORWARDED_PROTO')) {
+        } elseif ($this->isTrustedProxy() && 'https' == $this->server('HTTP_X_FORWARDED_PROTO')) {
             return true;
         } elseif ($this->httpsAgentName && $this->server($this->httpsAgentName)) {
             return true;
@@ -1600,6 +1705,64 @@ class Request implements ArrayAccess
     }
 
     /**
+     * 设置可信的前端代理服务器IP（支持 CIDR 网段）
+     * 仅当 REMOTE_ADDR 命中该列表时，才会信任 X-Forwarded-* 系列请求头
+     * @access public
+     * @param  array $proxyServerIp
+     * @return $this
+     */
+    public function setProxyServerIp(array $proxyServerIp)
+    {
+        $this->proxyServerIp = $proxyServerIp;
+
+        return $this;
+    }
+
+    /**
+     * 检测当前请求是否来自可信的前端代理服务器
+     * @access protected
+     * @return bool
+     */
+    protected function isTrustedProxy(): bool
+    {
+        if (empty($this->proxyServerIp)) {
+            return false;
+        }
+
+        $realIP = $this->server('REMOTE_ADDR', '');
+
+        if (!$this->isValidIP($realIP)) {
+            return false;
+        }
+
+        $realIPBin = $this->ip2bin($realIP);
+
+        foreach ($this->proxyServerIp as $ip) {
+            $elements = explode('/', $ip);
+            $serverIP = $elements[0];
+
+            if (!$this->isValidIP($serverIP)) {
+                continue;
+            }
+
+            $serverIPBin = $this->ip2bin($serverIP);
+
+            // IP类型不符
+            if (strlen($realIPBin) !== strlen($serverIPBin)) {
+                continue;
+            }
+
+            $serverIPPrefix = $elements[1] ?? 128;
+
+            if (strncmp($realIPBin, $serverIPBin, (int) $serverIPPrefix) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * 检测是否是合法的IP地址
      *
      * @param string $ip   IP地址
@@ -1708,7 +1871,10 @@ class Request implements ArrayAccess
         if ($this->host) {
             $host = $this->host;
         } else {
-            $host = strval($this->server('HTTP_X_FORWARDED_HOST') ?: $this->server('HTTP_HOST'));
+            // 仅当请求来自可信的前端代理服务器时才信任 X-Forwarded-Host
+            // 否则攻击者可伪造该请求头绕过路由的域名约束检查
+            $forwardedHost = $this->isTrustedProxy() ? $this->server('HTTP_X_FORWARDED_HOST') : '';
+            $host          = strval($forwardedHost ?: $this->server('HTTP_HOST'));
         }
 
         return true === $strict && str_contains($host, ':') ? strstr($host, ':', true) : $host;
@@ -1721,7 +1887,10 @@ class Request implements ArrayAccess
      */
     public function port(): int
     {
-        return (int) ($this->server('HTTP_X_FORWARDED_PORT') ?: $this->server('SERVER_PORT', ''));
+        // 仅当请求来自可信的前端代理服务器时才信任 X-Forwarded-Port
+        $forwardedPort = $this->isTrustedProxy() ? $this->server('HTTP_X_FORWARDED_PORT') : '';
+
+        return (int) ($forwardedPort ?: $this->server('SERVER_PORT', ''));
     }
 
     /**
@@ -1886,10 +2055,16 @@ class Request implements ArrayAccess
      * @param  mixed  $type 令牌生成方法
      * @return string
      */
-    public function buildToken(string $name = '__token__', $type = 'md5'): string
+    public function buildToken(string $name = '__token__', $type = null): string
     {
-        $type  = is_callable($type) ? $type : 'md5';
-        $token = call_user_func($type, $this->server('REQUEST_TIME_FLOAT'));
+        if (is_callable($type) && !is_string($type)) {
+            // 自定义令牌生成器
+            $token = (string) call_user_func($type, $this->server('REQUEST_TIME_FLOAT'));
+        } else {
+            // 默认使用密码学安全的随机数生成令牌
+            // 不再使用基于 REQUEST_TIME_FLOAT 的哈希（可预测），字符串类型的哈希函数名不再生效
+            $token = bin2hex(random_bytes(16));
+        }
 
         $this->session->set($name, $token);
 

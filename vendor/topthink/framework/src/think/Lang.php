@@ -12,6 +12,10 @@ declare (strict_types = 1);
 
 namespace think;
 
+use InvalidArgumentException;
+use RuntimeException;
+use think\lang\PluralRules;
+
 /**
  * 多语言管理类
  * @package think
@@ -138,9 +142,10 @@ class Lang
             $this->app->getThinkPath() . 'lang' . DIRECTORY_SEPARATOR . $langset . '.php',
         ]);
 
-        // 加载应用语言包（支持多种类型）
-        $files = glob($this->app->getAppPath() . 'lang' . DIRECTORY_SEPARATOR . $langset . '.*');
-        $this->load($files);
+        // 加载应用语言包（兼容单文件和语言目录）
+        $langPath = $this->app->getAppPath() . 'lang' . DIRECTORY_SEPARATOR;
+        $this->load(glob($langPath . $langset . '.*'));
+        $this->load(glob($langPath . $langset . DIRECTORY_SEPARATOR . '*'));
 
         // 加载扩展（自定义）语言包
         $list = $this->app->config->get('lang.extend_list', []);
@@ -167,7 +172,9 @@ class Lang
         $lang = [];
 
         foreach ((array) $file as $name) {
-            if (is_file($name)) {
+            // PHP 8.6 起 is_file() 参数包含 NUL 字节会抛出 ValueError
+            // 这里保持 PHP 8.5 及之前的行为：包含 NUL 字节的路径视为文件不存在
+            if (!str_contains($name, "\0") && is_file($name)) {
                 $result = $this->parse($name);
                 $lang   = array_change_key_case($result) + $lang;
             }
@@ -247,6 +254,36 @@ class Lang
             $value = $this->lang[$range][strtolower($name)] ?? $name;
         }
 
+        if (is_array($value) && $this->isPluralValue($value)) {
+            if (!array_key_exists('count', $vars)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Plural language variable %s requires a count argument',
+                    $name
+                ));
+            }
+
+            $count = $vars['count'];
+            if (!is_int($count)) {
+                throw new InvalidArgumentException(sprintf(
+                    'The count argument for plural language variable %s must be an integer',
+                    $name
+                ));
+            }
+
+            $category = PluralRules::select($range, $count);
+            if (array_key_exists($category, $value)) {
+                $value = $value[$category];
+            } elseif (array_key_exists('other', $value)) {
+                $value = $value['other'];
+            } else {
+                throw new RuntimeException(sprintf(
+                    'Plural language variable %s is missing the %s and other categories',
+                    $name,
+                    $category
+                ));
+            }
+        }
+
         // 变量解析
         if (!empty($vars) && is_array($vars)) {
             /**
@@ -269,5 +306,19 @@ class Lang
         }
 
         return $value;
+    }
+
+    /**
+     * 判断语言值是否为复数形式数组。
+     */
+    private function isPluralValue(array $value): bool
+    {
+        foreach (['zero', 'one', 'two', 'few', 'many', 'other'] as $category) {
+            if (array_key_exists($category, $value)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
